@@ -1,6 +1,7 @@
 package com.fiap.mekano.supplies.application.service;
 
 import com.fiap.mekano.supplies.domain.exception.AppException;
+import com.fiap.mekano.supplies.domain.model.ItemRequisicaoCompra;
 import com.fiap.mekano.supplies.domain.model.MotivoRequisicao;
 import com.fiap.mekano.supplies.domain.model.RequisicaoCompra;
 import com.fiap.mekano.supplies.domain.model.StatusRequisicao;
@@ -189,13 +190,74 @@ class RequisicaoCompraServiceTest {
         assertThat(page.totalPages()).isZero();
     }
 
+    @Test
+    @DisplayName("envia requisicao ABERTA e rejeita quando nao pode ser enviada")
+    void enviaRequisicao() {
+        RequisicaoCompra aberta = requisicao(StatusRequisicao.ABERTA);
+        when(repository.findById(aberta.getId())).thenReturn(Optional.of(aberta));
+        when(repository.save(any(RequisicaoCompra.class))).thenAnswer(call -> call.getArgument(0));
+
+        var response = service.enviar(aberta.getId());
+
+        assertThat(response.getStatus()).isEqualTo(StatusRequisicao.ENVIADA);
+        verify(repository).save(any(RequisicaoCompra.class));
+
+        RequisicaoCompra enviada = requisicao(StatusRequisicao.ENVIADA);
+        when(repository.findById(enviada.getId())).thenReturn(Optional.of(enviada));
+        AppException ex = catchThrowableOfType(() -> service.enviar(enviada.getId()), AppException.class);
+        assertThat(ex.getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("recebe requisicao ENVIADA/COMPRA_APROVADA e rejeita status invalido")
+    void recebeRequisicao() {
+        RequisicaoCompra enviada = requisicao(StatusRequisicao.ENVIADA);
+        when(repository.findById(enviada.getId())).thenReturn(Optional.of(enviada));
+        when(repository.save(any(RequisicaoCompra.class))).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(service.receber(enviada.getId()).getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
+
+        RequisicaoCompra aberta = requisicao(StatusRequisicao.ABERTA);
+        when(repository.findById(aberta.getId())).thenReturn(Optional.of(aberta));
+        AppException ex = catchThrowableOfType(() -> service.receber(aberta.getId()), AppException.class);
+        assertThat(ex.getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("cancela requisicao ABERTA de estoque minimo e rejeita regra de negocio")
+    void cancelaRequisicao() {
+        RequisicaoCompra aberta = requisicao(StatusRequisicao.ABERTA);
+        when(repository.findById(aberta.getId())).thenReturn(Optional.of(aberta));
+        when(repository.save(any(RequisicaoCompra.class))).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(service.cancelar(aberta.getId()).getStatus()).isEqualTo(StatusRequisicao.CANCELADA);
+
+        RequisicaoCompra ordemServico = RequisicaoCompra.reconstitute(
+                UUID.randomUUID(), List.of(item()), StatusRequisicao.ABERTA,
+                MotivoRequisicao.ORDEM_SERVICO, null, java.time.LocalDateTime.now());
+        when(repository.findById(ordemServico.getId())).thenReturn(Optional.of(ordemServico));
+        AppException ex = catchThrowableOfType(() -> service.cancelar(ordemServico.getId()), AppException.class);
+        assertThat(ex.getStatus()).isEqualTo(409);
+    }
+
+    private static RequisicaoCompra requisicao(StatusRequisicao status) {
+        return RequisicaoCompra.reconstitute(
+                UUID.randomUUID(), List.of(item()), status,
+                MotivoRequisicao.ESTOQUE_MINIMO, null, java.time.LocalDateTime.now());
+    }
+
+    private static ItemRequisicaoCompra item() {
+        return ItemRequisicaoCompra.reconstitute(
+                UUID.randomUUID(), PECA_A, "PEA-001", "Peca A", 1L, new BigDecimal("10.00"));
+    }
+
     private static CreateRequisicaoCompraCommand command(UUID pecaUuid) {
         return new CreateRequisicaoCompraCommand(
                 List.of(new ItemRequisicaoCompraCommand(pecaUuid, 1L)), null);
     }
 
     private static RequisicaoCompra requisicaoExistente(UUID pecaUuid) {
-        var item = com.fiap.mekano.supplies.domain.model.ItemRequisicaoCompra.criar(
+        var item = ItemRequisicaoCompra.criar(
                 pecaUuid, "PEA-001", "Filtro", 1L, new BigDecimal("10.00"));
         return RequisicaoCompra.criar(List.of(item), null);
     }

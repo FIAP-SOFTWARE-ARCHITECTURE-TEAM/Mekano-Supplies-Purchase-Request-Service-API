@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,16 +28,19 @@ class RequisicaoCompraTest {
         assertThat(requisicao.getMotivo()).isEqualTo(MotivoRequisicao.ESTOQUE_MINIMO);
         assertThat(requisicao.getObservacao()).isEqualTo("Reposicao de estoque");
         assertThat(requisicao.getItens()).hasSize(2);
+        assertThat(requisicao.getItens().get(0).getPecaUuid()).isEqualTo(PECA_A);
+        assertThat(requisicao.getItens().get(0).getQuantidade()).isEqualTo(5L);
         assertThat(requisicao.getCreatedAt()).isNotNull();
     }
 
     @Test
-    @DisplayName("rejeita requisicao sem itens")
-    void rejeitaSemItens() {
-        AppException ex = catchThrowableOfType(
-                () -> RequisicaoCompra.criar(List.of(), null), AppException.class);
-
-        assertThat(ex.getStatus()).isEqualTo(400);
+    @DisplayName("rejeita requisicao sem itens, nula, item com quantidade invalida e peca nula")
+    void rejeitaItensInvalidos() {
+        assertStatus(() -> RequisicaoCompra.criar(List.of(), null), 400);
+        assertStatus(() -> RequisicaoCompra.criar(null, null), 400);
+        assertStatus(() -> ItemRequisicaoCompra.criar(PECA_A, "C", "D", 0L, BigDecimal.ONE), 400);
+        assertStatus(() -> ItemRequisicaoCompra.criar(PECA_A, "C", "D", -1L, BigDecimal.ONE), 400);
+        assertStatus(() -> ItemRequisicaoCompra.criar(null, "C", "D", 1L, BigDecimal.ONE), 400);
     }
 
     @Test
@@ -54,16 +58,17 @@ class RequisicaoCompraTest {
     void reconstitutePreservaDados() {
         UUID id = UUID.randomUUID();
         var itens = List.of(item(PECA_A));
+        LocalDateTime createdAt = LocalDateTime.of(2026, 11, 26, 10, 0);
 
         RequisicaoCompra requisicao = RequisicaoCompra.reconstitute(
                 id, itens, StatusRequisicao.ENVIADA, MotivoRequisicao.ORDEM_SERVICO,
-                "observacao", java.time.LocalDateTime.of(2026, 11, 26, 10, 0));
+                "observacao", createdAt);
 
         assertThat(requisicao.getId()).isEqualTo(id);
         assertThat(requisicao.getStatus()).isEqualTo(StatusRequisicao.ENVIADA);
         assertThat(requisicao.getMotivo()).isEqualTo(MotivoRequisicao.ORDEM_SERVICO);
         assertThat(requisicao.getItens()).hasSize(1);
-        assertThat(requisicao.getCreatedAt()).isEqualTo(java.time.LocalDateTime.of(2026, 11, 26, 10, 0));
+        assertThat(requisicao.getCreatedAt()).isEqualTo(createdAt);
     }
 
     @Test
@@ -77,31 +82,42 @@ class RequisicaoCompraTest {
         assertThat(aberta.getStatus()).isEqualTo(StatusRequisicao.ABERTA);
         assertThat(enviada.getStatus()).isEqualTo(StatusRequisicao.ENVIADA);
         assertThat(recebida.getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
+        assertThat(aberta.getStatus()).isEqualTo(StatusRequisicao.ABERTA);
+        assertThat(enviada.getStatus()).isEqualTo(StatusRequisicao.ENVIADA);
+        assertThat(recebida.getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
         assertThat(recebida.getId()).isEqualTo(aberta.getId());
     }
 
     @Test
-    @DisplayName("rejeita transicoes invalidas")
-    void rejeitaTransicaoInvalida() {
+    @DisplayName("recebe requisicao COMPRA_APROVADA e rejeita transicoes invalidas")
+    void recebeCompraAprovadaERejeitaInvalidas() {
+        RequisicaoCompra aprovada = RequisicaoCompra.reconstitute(
+                UUID.randomUUID(), List.of(item(PECA_A)), StatusRequisicao.COMPRA_APROVADA,
+                MotivoRequisicao.ESTOQUE_MINIMO, null, LocalDateTime.now());
         RequisicaoCompra aberta = RequisicaoCompra.criar(List.of(item(PECA_A)), null);
 
-        AppException ex = catchThrowableOfType(aberta::receber, AppException.class);
-
-        assertThat(ex.getStatus()).isEqualTo(409);
+        assertThat(aprovada.receber().getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
+        assertStatus(aberta::receber, 409);
+        assertStatus(() -> aberta.enviar().enviar(), 409);
     }
 
     @Test
-    @DisplayName("cancela requisicao aberta de estoque minimo mas bloqueia ordem de servico")
+    @DisplayName("cancela requisicao aberta de estoque minimo mas bloqueia ordem de servico e status invalido")
     void cancelarRespeitaMotivoEStatus() {
         RequisicaoCompra aberta = RequisicaoCompra.criar(List.of(item(PECA_A)), null);
         RequisicaoCompra ordemServico = RequisicaoCompra.reconstitute(
                 UUID.randomUUID(), List.of(item(PECA_A)), StatusRequisicao.ABERTA,
-                MotivoRequisicao.ORDEM_SERVICO, null, java.time.LocalDateTime.now());
+                MotivoRequisicao.ORDEM_SERVICO, null, LocalDateTime.now());
+        RequisicaoCompra enviada = aberta.enviar();
 
         assertThat(aberta.cancelar().getStatus()).isEqualTo(StatusRequisicao.CANCELADA);
-        AppException ex = catchThrowableOfType(ordemServico::cancelar, AppException.class);
+        assertStatus(ordemServico::cancelar, 409);
+        assertStatus(enviada::cancelar, 409);
+    }
 
-        assertThat(ex.getStatus()).isEqualTo(409);
+    private static void assertStatus(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, int status) {
+        AppException ex = catchThrowableOfType(call, AppException.class);
+        assertThat(ex.getStatus()).isEqualTo(status);
     }
 
     private static ItemRequisicaoCompra item(UUID pecaUuid) {

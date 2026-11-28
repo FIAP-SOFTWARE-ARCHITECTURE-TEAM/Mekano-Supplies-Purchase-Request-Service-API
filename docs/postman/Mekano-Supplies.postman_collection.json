@@ -1,0 +1,222 @@
+{
+  "info": {
+    "name": "Mekano Supplies Purchase Request Service API",
+    "_postman_id": "8d5d2f7e-7db7-4d62-9f53-2e5a2d6f9a10",
+    "description": "Colecao focada no dominio Supplies (requisicao de compra, NF de entrada e estoque interno). Fluxo E2E usa Registry + Supplies.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8082/api/v4" },
+    { "key": "registryUrl", "value": "http://localhost:8081/api/v4" },
+    { "key": "peca1Uuid", "value": "55555555-5555-5555-5555-555555555555" },
+    { "key": "peca2Uuid", "value": "66666666-6666-6666-6666-666666666666" },
+    { "key": "requisicaoUuid", "value": "" },
+    { "key": "nfEntradaUuid", "value": "" },
+    { "key": "chaveAcesso", "value": "35200612345678000190550000001234567890123456" }
+  ],
+  "item": [
+    {
+      "name": "Estoque",
+      "item": [
+        {
+          "name": "Consultar estoque PEA-001",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}"
+          }
+        },
+        {
+          "name": "Listar abaixo do minimo",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/internal/estoque/abaixo-minimo?page=0&size=20"
+          }
+        },
+        {
+          "name": "Movimentar estoque (idempotente)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pecaUuid\": \"{{peca1Uuid}}\",\n  \"tipo\": \"CREDITO\",\n  \"quantidade\": 1,\n  \"origem\": \"AJUSTE\",\n  \"idempotencyKey\": \"postman-ajuste-001\"\n}"
+            },
+            "url": "{{baseUrl}}/internal/estoque/movimentos"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Requisicoes de Compra",
+      "item": [
+        {
+          "name": "Criar requisicao",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "var json = pm.response.json();",
+                  "pm.collectionVariables.set('requisicaoUuid', json.uuid);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 5 }\n  ],\n  \"observacao\": \"Reposicao via Postman\"\n}"
+            },
+            "url": "{{baseUrl}}/requisicoes-compra"
+          }
+        },
+        {
+          "name": "Listar requisicoes",
+          "request": { "method": "GET", "url": "{{baseUrl}}/requisicoes-compra?page=0&size=20" }
+        },
+        {
+          "name": "Buscar requisicao por UUID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}" }
+        },
+        {
+          "name": "Enviar requisicao",
+          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/enviar" }
+        },
+        {
+          "name": "Receber requisicao",
+          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber" }
+        },
+        {
+          "name": "Cancelar requisicao (apenas ABERTA/ESTOQUE_MINIMO)",
+          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/cancelar" }
+        }
+      ]
+    },
+    {
+      "name": "NF de Entrada",
+      "item": [
+        {
+          "name": "Registrar NF de entrada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "var json = pm.response.json();",
+                  "pm.collectionVariables.set('nfEntradaUuid', json.uuid);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcesso}}\",\n  \"valorTotal\": 229.50\n}"
+            },
+            "url": "{{baseUrl}}/nf-entrada"
+          }
+        },
+        {
+          "name": "Listar NF de entrada",
+          "request": { "method": "GET", "url": "{{baseUrl}}/nf-entrada?page=0&size=20" }
+        },
+        {
+          "name": "Buscar NF por UUID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}" }
+        },
+        {
+          "name": "Cancelar NF de entrada",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"motivo\": \"Cancelamento via Postman\"\n}" },
+            "url": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}/cancelar"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fluxo E2E NF + Estoque",
+      "item": [
+        {
+          "name": "1. Criar requisicao PEA-001 qtd 5",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('requisicaoUuid', pm.response.json().uuid);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"itens\": [{ \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 5 }]\n}" },
+            "url": "{{baseUrl}}/requisicoes-compra"
+          }
+        },
+        {
+          "name": "2. Enviar requisicao",
+          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/enviar" }
+        },
+        {
+          "name": "3. Receber requisicao",
+          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber" }
+        },
+        {
+          "name": "4. Registrar NF (credito 10 -> 15)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('nfEntradaUuid', pm.response.json().uuid);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcesso}}\",\n  \"valorTotal\": 229.50\n}"
+            },
+            "url": "{{baseUrl}}/nf-entrada"
+          }
+        },
+        {
+          "name": "5. Consultar estoque apos NF",
+          "request": { "method": "GET", "url": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}" }
+        },
+        {
+          "name": "6. Cancelar NF (estorno 15 -> 10)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"motivo\": \"Estorno do fluxo E2E\"\n}" },
+            "url": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}/cancelar"
+          }
+        },
+        {
+          "name": "7. Consultar estoque apos estorno",
+          "request": { "method": "GET", "url": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}" }
+        }
+      ]
+    }
+  ]
+}

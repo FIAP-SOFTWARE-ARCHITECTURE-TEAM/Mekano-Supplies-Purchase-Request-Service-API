@@ -269,19 +269,17 @@ Detalhes em [`docs/07-decisoes-e-riscos.md`](docs/07-decisoes-e-riscos.md).
 
 ## 11. Testes e Postman
 
-- Testes unitários, de integração, REST, contrato e concorrência.
-- **Sprint 1 (atual):**
-  - domínio (`RequisicaoCompraTest`, `ItemRequisicaoCompraTest`);
-  - application (`RequisicaoCompraServiceTest`, mock do `PecaCatalogPort`);
-  - repositório (`RequisicaoCompraRepositoryImplTest`);
-  - REST (`RequisicaoCompraResourceTest`, health check);
-  - contrato do client do Registry (`RegistryPecaCatalogAdapterTest` + WireMock);
-  - migrations (`MigrationSmokeTest`).
-- A **migração dos testes automatizados** das pastas `/test` do monólito e a **organização dos JSONs do Postman** serão feitas na branch final:
-  - `test/sprint-5-testes-e-postman`
-- Durante os sprints 1–4, cada PR mantém o build verde com testes mínimos das novas classes.
-- Estratégia completa em [`docs/05-testes-e-postman.md`](docs/05-testes-e-postman.md).
+- Testes unitarios, de integracao, REST, contrato e concorrencia.
+- **Sprint 5 (atual):**
+  - dominio: `RequisicaoCompraTest`, `NfEntradaTest`, `ItemRequisicaoCompraTest`, `EstoqueTest`, `MovimentoEstoqueTest`;
+  - application: `RequisicaoCompraServiceTest`, `NfEntradaServiceTest`, `EstoqueServiceTest`;
+  - infrastructure: `RequisicaoCompraRepositoryImplTest`, `NfEntradaRepositoryImplTest`, `EstoqueRepositoryImplTest`, `MovimentoEstoqueRepositoryImplTest`, `RegistryPecaCatalogAdapterTest`, `MigrationSmokeTest`;
+  - REST: `RequisicaoCompraResourceTest`, `NfEntradaResourceTest`, `EstoqueResourceTest`, health check.
+- Postman: `docs/postman/Mekano-Supplies.postman_collection.json` + `docs/postman/Mekano-Supplies.local.postman_environment.json`.
+- Auditoria/FaultTolerance do monolito: gap explicito documentado em `docs/05-testes-e-postman.md` (sem infraestrutura equivalente no Supplies).
+- Estrategia completa em [`docs/05-testes-e-postman.md`](docs/05-testes-e-postman.md).
 
+---
 ---
 
 ## 12. Branches e fluxo de entrega
