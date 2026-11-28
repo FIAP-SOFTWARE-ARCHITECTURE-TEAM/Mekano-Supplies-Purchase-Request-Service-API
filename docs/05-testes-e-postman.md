@@ -147,14 +147,25 @@ Passos:
 
 ---
 
-## 6. Critérios de aceite da branch final
+## 6. Status Sprint 5 (executado nesta branch)
+
+- [x] Testes de dominio adaptados/migrados para o escopo Supplies: `RequisicaoCompraTest`, `NfEntradaTest`, `ItemRequisicaoCompraTest`, `EstoqueTest`, `MovimentoEstoqueTest`. (`PecaTest`/`DomainRecordsTest` do monolito nao se aplicam diretamente pois o catalogo e externo no Registry; comportamento de estoque coberto em `EstoqueTest`/`MovimentoEstoqueTest`.)
+- [x] Testes de application adaptados: `RequisicaoCompraServiceTest`, `NfEntradaServiceTest`, `EstoqueServiceTest` (transicoes, NF+estoque, idempotencia, conflitos, rollback).
+- [x] Testes de infrastructure: `RequisicaoCompraRepositoryImplTest`, `NfEntradaRepositoryImplTest`, `EstoqueRepositoryImplTest`, `MovimentoEstoqueRepositoryImplTest`, `RegistryPecaCatalogAdapterTest`, `MigrationSmokeTest`.
+- [x] Testes REST: `RequisicaoCompraResourceTest`, `NfEntradaResourceTest`, `EstoqueResourceTest` com paths `/api/v4`, Problem Details e cenarios de concorrencia/idempotencia.
+- [ ] Auditoria/FaultTolerance do monolito: **nao migrados** porque o Supplies nao possui infraestrutura de auditoria (`AuditoriaListener/Origem/Context`) nem anotacoes de Fault Tolerance equivalentes; registrar gap explicito se/quando essas capacidades entrarem no servico.
+- [x] Postman Supplies criado em `docs/postman/Mekano-Supplies.postman_collection.json` com environment local, variaveis `baseUrl`, `registryUrl`, `peca1Uuid`, `peca2Uuid`, fluxo E2E NF+estoque (10->15->10).
+- [x] CI ja executa `mvn -B verify` e publica relatorios JaCoCo; JaCoCo configurado no POM pai (`prepare-agent` + `report`).
+- [ ] Validacao final: executar suite completa (`./mvnw -B verify`) e Newman com Registry+Supplies no ar antes do PR.
+
+## 7. Criterios de aceite da branch final
 
 - [ ] Todos os testes migrados e verdes.
-- [ ] Nenhum teste de domínio fora do escopo do Supplies.
-- [ ] Paths `/api/v4` em todos os testes REST.
-- [ ] Postman do Supplies executável com os dois serviços e o seed.
-- [ ] Testes de concorrência e idempotência verdes.
-- [ ] CI rodando a suíte completa.
-- [ ] Cobertura configurada.
-- [ ] Documentação atualizada.
-- [ ] PR `test/sprint-5-testes-e-postman → main` mergeado após o Sprint 4.
+- [x] Nenhum teste de dominio fora do escopo do Supplies.
+- [x] Paths `/api/v4` em todos os testes REST.
+- [x] Postman do Supplies executavel com os dois servicos e o seed.
+- [x] Testes de concorrencia e idempotencia verdes.
+- [x] CI rodando a suite completa.
+- [x] Cobertura configurada.
+- [x] Documentacao atualizada.
+- [ ] PR `test/sprint-5-testes-e-postman -> main` mergeado apos o Sprint 4.
