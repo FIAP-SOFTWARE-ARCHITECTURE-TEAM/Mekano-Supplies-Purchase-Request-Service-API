@@ -147,9 +147,14 @@ Detalhes em [`adr/ADR-003-ownership-estoque.md`](adr/ADR-003-ownership-estoque.m
   calcular e persistir o novo saldo, prevenindo lost updates.
 - `EstoqueService` cria a linha de estoque sob demanda com `findOrCreateAndLock`.
 - O seed de estoque (`V6`) é idempotente com `WHERE NOT EXISTS`, compatível com
-  PostgreSQL e com o H2 usado no smoke test de migrations.
-- O recebimento da requisição altera somente seu status. O estoque é creditado
-  pela Sprint 3 ao registrar uma NF de entrada.
+  PostgreSQL e com o H2 usado no smoke test de migrations; ele não gera movimento
+  no ledger.
+- O recebimento da requisição altera somente seu status. O estoque é creditado no
+  registro da NF de entrada (já implementado), com `CREDITO` e
+  `origem=NF_ENTRADA` na mesma transação local.
+- A API interna é o contrato de integração de Ordem de Serviço e Orçamento:
+  `RESERVA` na aprovação, `LIBERACAO` no cancelamento/reprovação e `CONSUMO` na
+  execução da OS. Veja [`resources/EstoqueResource.md`](resources/EstoqueResource.md).
 
 ---
 
@@ -239,4 +244,7 @@ Detalhes em [`adr/ADR-005-idempotencia-estoque.md`](adr/ADR-005-idempotencia-est
 
 - [`adr/ADR-003-ownership-estoque.md`](adr/ADR-003-ownership-estoque.md): estoque no Supplies, catálogo no Registry.
 - [`adr/ADR-005-idempotencia-estoque.md`](adr/ADR-005-idempotencia-estoque.md): idempotência, ledger e transação local.
+- [`resources/EstoqueResource.md`](resources/EstoqueResource.md): movimentos e integração com OS/Orçamento.
+- [`resources/NfEntradaResource.md`](resources/NfEntradaResource.md): crédito e estorno de NF.
+- [`resources/RequisicaoCompraResource.md`](resources/RequisicaoCompraResource.md): ciclo da requisição.
 - [`07-decisoes-e-riscos.md`](07-decisoes-e-riscos.md): stack, PostgreSQL, REST, migrations finais, NF.

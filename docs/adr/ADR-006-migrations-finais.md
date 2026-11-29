@@ -16,13 +16,17 @@ e as migrations devem refletir o modelo final, sem historico de correcoes.
   `supplies-infrastructure/src/main/resources/db/migration`.
 - **Uma migration final por tabela**, ja com colunas, constraints e indices.
 - Sem migrations de correcao (`ALTER`) nesta fase academica.
-- Migrations da Sprint 1:
+- Migrations finais implementadas:
   - `V1__create_requisicoes_compra.sql`
   - `V2__create_itens_requisicao_compra.sql`
-- Migrations das proximas sprints seguem a numeracao `V3+`.
+  - `V3__create_estoque.sql`
+  - `V4__create_movimentos_estoque.sql`
+  - `V5__create_nf_entradas.sql`
+  - `V6__seed_estoque_inicial.sql`
 - `quarkus.flyway.migrate-at-start=true` em producao/desenvolvimento.
 - Testes automatizados usam H2 com `drop-and-create` e Flyway desabilitado,
-  para velocidade e independencia de Docker.
+  para velocidade e independencia de Docker; `MigrationSmokeTest` é a exceção
+  que executa Flyway sobre H2 em modo PostgreSQL para validar V1–V6 do zero.
 - Reset local: `docker compose down -v && docker compose up -d --build`.
 
 ## Consequencias

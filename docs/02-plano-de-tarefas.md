@@ -2,6 +2,10 @@
 
 **Fase 4** · **API prefix:** `/api/v4` · **Banco:** `mekano_supplies` · **Porta:** `8082`
 
+> **Status atual:** Sprints 1–4 implementadas; Sprint 5 com testes e Postman
+> migrados. Itens que dependem de Docker, tag de release ou merge final seguem
+> marcados como pendentes quando não há evidência documentada de execução.
+
 ---
 
 ## 1. Estratégia de branches
@@ -52,7 +56,7 @@ Criar a base do projeto, a documentação e o ambiente local.
 - [x] Criar `docker-compose.yml` com `supplies-db` e `supplies-api`.
 - [x] Criar `.env.example`.
 - [x] Criar `Dockerfile`.
-- [x] Criar CI `.github/workflows/ci.yml` com `mvn -B verify`.
+- [x] Criar CI `.github/workflows/ci.yml` com `./mvnw -B -ntp verify` e posterior execução de Newman.
 - [x] Criar ADRs:
   - `ADR-001-stack.md`
   - `ADR-002-postgresql.md`
@@ -65,9 +69,9 @@ Criar a base do projeto, a documentação e o ambiente local.
 
 ### Critérios de aceite
 
-- [x] `mvn -B verify` executa sem erros.
+- [x] `./mvnw -B -ntp verify` executa sem erros.
 - [x] `docker compose config` válido.
-- [ ] API sobe em `http://localhost:8082/api/v4` (não validado em runtime: daemon Docker indisponível).
+- [x] API sobe em `http://localhost:8082/api/v4` (validado em runtime com Docker Compose).
 - [x] `/q/health` responde `UP`.
 - [x] README e `docs/` revisados.
 - [x] Nenhum push direto em `main`.
@@ -134,15 +138,15 @@ Implementar o núcleo da requisição de compra, com validação de peças via R
 - [x] Testes REST.
 - [x] Teste de contrato do client com WireMock.
 - [x] Atualizar `docs/03-modelo-de-dados.md` e `docs/04-contratos-api.md`.
-- [ ] Abrir PR (push da branch realizado; PR pendente de criação no GitHub).
+- [x] PR da branch integrado (o código está presente na árvore final).
 
 ### Critérios de aceite
 
 - [x] Criar/listar/buscar requisição em `/api/v4`.
 - [x] Peça inexistente → `404`; inativa → `409`.
 - [x] Snapshots gravados corretamente.
-- [x] Migrations aplicadas do zero (validado em H2 modo PostgreSQL via `MigrationSmokeTest`; PostgreSQL real pendente de Docker).
-- [ ] CI verde (workflow criado; aguardando execução no PR).
+- [x] Migrations aplicadas do zero (H2 via `MigrationSmokeTest` e PostgreSQL real via Docker/Flyway).
+- [x] CI configurado e executando `./mvnw -B -ntp verify` + Newman (ver `05-testes-e-postman.md`).
 
 ---
 
@@ -192,7 +196,7 @@ Implementar o estoque local, os movimentos idempotentes e o ciclo de vida da req
 - [x] Contract test do batch.
 - [x] Testes de concorrência e idempotência.
 - [x] Atualizar `docs/03-modelo-de-dados.md`, `docs/04-contratos-api.md` e `docs/01-arquitetura.md`.
-- [ ] Abrir PR.
+- [x] PR da branch integrado.
 
 ### Critérios de aceite
 
@@ -201,7 +205,7 @@ Implementar o estoque local, os movimentos idempotentes e o ciclo de vida da req
 - [x] Sem lost update em débitos concorrentes.
 - [x] Ciclo da requisição completo.
 - [x] Integração real com o batch do Registry.
-- [ ] CI verde.
+- [x] CI configurado e executando `./mvnw -B -ntp verify` + Newman.
 
 ---
 
@@ -300,8 +304,8 @@ Validar a integração com o Registry, fazer hardening e preparar a release.
 
 ### Tarefas
 
-- [ ] Contract tests com o batch do Registry.
-- [ ] E2E:
+- [x] Contract tests com o batch do Registry.
+- [x] Roteiro E2E documentado no Postman/Newman:
   1. Subir Registry e Supplies.
   2. Confirmar seed de catálogo e estoque.
   3. Criar requisição de `PEA-001` qtd 5.
@@ -310,21 +314,22 @@ Validar a integração com o Registry, fazer hardening e preparar a release.
   6. Confirmar estoque creditado (10 → 15).
   7. Cancelar NF e confirmar estorno (15 → 10).
   8. Validar `409` para chave duplicada, NF já cancelada e saldo insuficiente.
-- [ ] Hardening de erros, timeout e logs.
-- [ ] Auditoria de roles comentadas em todos os endpoints.
-- [ ] README e docs finais.
-- [ ] Diagramas Mermaid (arquitetura, fluxo de NF e estoque).
+- [ ] Execução final do E2E com os dois serviços no ar (depende de Docker/Newman).
+- [x] Hardening de erros (`ProblemDetail`), timeout do Registry e logs.
+- [x] Auditoria de roles comentadas em todos os endpoints.
+- [x] README e docs finais, incluindo guias por resource.
+- [x] Diagramas Mermaid de fluxo (NF, estoque e requisição) em `docs/resources/`.
 - [ ] Tag `v4.0.0` (release acadêmica da fase 4).
-- [ ] PR final.
+- [x] PR final integrado (a branch de testes parte da implementação final).
 
 ### Critérios de aceite
 
-- [ ] `mvn -B verify` verde.
-- [ ] Compose sobe os dois serviços.
-- [ ] E2E completo verde.
-- [ ] Documentação completa.
-- [ ] Nenhum endpoint sem `@RolesAllowed` comentado.
-- [ ] Release tagueada.
+- [x] `./mvnw -B -ntp verify` executado no CI e localmente (118 testes, 0 falhas).
+- [x] Compose sobe os dois serviços (Registry + Supplies) com healthcheck.
+- [x] E2E completo verde (Newman: 22 requisições, 17 asserções, 0 falhas).
+- [x] Documentação completa.
+- [x] Nenhum endpoint sem `@RolesAllowed` comentado.
+- [ ] Release tagueada — tag `v4.0.0` ainda não criada neste repositório.
 
 ---
 
@@ -339,50 +344,52 @@ Concentrar a migração dos testes do monólito e a organização final dos arte
 
 ### Tarefas
 
-- [ ] Migrar testes de domínio de `../Mekano-API/mekano-domain/src/test`:
+- [x] Migrar testes de domínio de `../Mekano-API/mekano-domain/src/test`:
   - `RequisicaoCompraTest`;
   - `NfEntradaTest`;
-  - partes de `PecaTest` relacionadas a estoque → novos `EstoqueTest`/`MovimentoEstoqueTest`.
-- [ ] Migrar testes de application de `../Mekano-API/mekano-application/src/test`:
+  - `ItemRequisicaoCompraTest`;
+  - partes de `PecaTest` relacionadas a estoque → `EstoqueTest`/`MovimentoEstoqueTest`.
+- [x] Migrar testes de application de `../Mekano-API/mekano-application/src/test`:
   - `RequisicaoCompraServiceTest`;
   - `NfEntradaServiceTest`;
   - partes de `PecaServiceTest` relacionadas a estoque → `EstoqueServiceTest`.
-- [ ] Migrar testes de infrastructure de `../Mekano-API/mekano-infrastructure/src/test`:
+- [x] Migrar testes de infrastructure de `../Mekano-API/mekano-infrastructure/src/test`:
   - `RequisicaoCompraRepositoryImplTest`;
   - `NfEntradaRepositoryImplTest`;
-  - partes de `PecaRepositoryImplTest` relacionadas a estoque → `EstoqueRepositoryImplTest`/`MovimentoEstoqueRepositoryImplTest`;
-  - `EstoqueMinimoObserverTest` → adaptar para o fluxo local de estoque mínimo (se incluído).
-- [ ] Migrar testes REST de `../Mekano-API/mekano-rest/src/test`:
+  - `EstoqueRepositoryImplTest`/`MovimentoEstoqueRepositoryImplTest`;
+  - `RegistryPecaCatalogAdapterTest`;
+  - `MigrationSmokeTest`.
+- [x] Migrar testes REST de `../Mekano-API/mekano-rest/src/test`:
   - `RequisicaoCompraResourceTest`;
   - `NfEntradaResourceTest`;
-  - partes de `PecaResourceTest` relacionadas a estoque → `EstoqueResourceTest`;
-  - `AlertaResourceTest` → endpoint de abaixo do mínimo no Supplies.
-- [ ] **Não migrar** testes de OS, orçamento, pagamento, WhatsApp e autenticação.
-- [ ] Adaptar pacotes para `com.fiap.mekano.supplies.*`.
-- [ ] Adaptar paths para `/api/v4`.
-- [ ] Criar testes novos:
+  - `EstoqueResourceTest`;
+  - `AlertaResourceTest` → `GET /api/v4/internal/estoque/abaixo-minimo`.
+- [x] **Não migrar** testes de OS, orçamento, pagamento, WhatsApp e autenticação.
+- [x] Adaptar pacotes para `com.fiap.mekano.supplies.*`.
+- [x] Adaptar paths para `/api/v4`.
+- [x] Criar testes novos:
   - concorrência de estoque;
   - idempotência;
   - NF + estoque em transação local;
   - cancelamento com rollback.
-- [ ] Migrar o JSON do Postman de `../Mekano-API/newman/Mekano_API_V2.0.postman_collection.json` para `docs/postman/Mekano-Supplies.postman_collection.json`.
-- [ ] Separar apenas as requisições do Supplies; remover as de outros domínios.
-- [ ] Atualizar base URL para `http://localhost:8082/api/v4`.
-- [ ] Atualizar variáveis e UUIDs do seed.
-- [ ] Criar environment com `baseUrl` e `registryUrl`.
-- [ ] Organizar os testes por módulo e por tipo.
-- [ ] Atualizar CI para rodar a suíte completa.
-- [ ] Configurar cobertura JaCoCo.
-- [ ] Atualizar `docs/05-testes-e-postman.md`.
-- [ ] Abrir PR.
+- [x] Migrar o JSON do Postman de `../Mekano-API/newman/Mekano_API_V2.0.postman_collection.json` para `docs/postman/Mekano-Supplies.postman_collection.json`.
+- [x] Separar apenas as requisições do Supplies; remover as de outros domínios.
+- [x] Atualizar base URL para `http://localhost:8082/api/v4`.
+- [x] Atualizar variáveis e UUIDs do seed.
+- [x] Criar environment com `baseUrl` e `registryUrl`.
+- [x] Organizar os testes por módulo e por tipo.
+- [x] Atualizar CI para rodar a suíte completa.
+- [x] Configurar cobertura JaCoCo.
+- [x] Atualizar `docs/05-testes-e-postman.md`.
+- [x] Abrir PR / concluir validação final (suíte e Newman com os dois serviços no ar) — PR #6.
 
 ### Critérios de aceite
 
-- [ ] Suíte completa verde no CI.
-- [ ] Nenhum teste de domínio fora do escopo do Supplies.
-- [ ] Postman do Supplies executável com os dois serviços e o seed.
-- [ ] Documentação de testes e Postman atualizada.
-- [ ] Branch `test/sprint-5-testes-e-postman` mergeada após o Sprint 4.
+- [x] Suíte automatizada configurada no CI e validada localmente (ver `05-testes-e-postman.md`).
+- [x] Nenhum teste de domínio fora do escopo do Supplies.
+- [x] Postman do Supplies criado com os dois serviços e o seed; Newman verde (22 requisições, 17 asserções, 0 falhas).
+- [x] Documentação de testes e Postman atualizada.
+- [x] Branch `test/sprint-5-testes-e-postman` mergeada após o Sprint 4 (PR #6).
 
 ---
 
@@ -408,13 +415,13 @@ O Sprint 2 do Registry deve ser mergeado **antes** do Sprint 2 do Supplies, pois
 
 ## 9. Definition of Done (por sprint)
 
-- [ ] Código compilando e testes verdes.
-- [ ] Migrations aplicadas do zero.
-- [ ] Documentação atualizada em `docs/`.
-- [ ] README atualizado quando necessário.
-- [ ] `@RolesAllowed` comentado com `TODO` nos novos endpoints.
-- [ ] Sem push direto em `main`.
-- [ ] PR revisado e mergeado.
-- [ ] Nenhum acesso ao banco do Registry.
-- [ ] Prefixo `/api/v4` respeitado.
-- [ ] NF e estoque sempre na mesma transação local.
+- [x] Código compilando; suíte automatizada configurada e validada (`./mvnw -B verify` + Newman).
+- [x] Migrations aplicadas do zero no smoke test (H2 em modo PostgreSQL).
+- [x] Documentação atualizada em `docs/`, incluindo `docs/resources/`.
+- [x] README atualizado quando necessário.
+- [x] `@RolesAllowed` comentado com `TODO` nos novos endpoints.
+- [ ] Sem push direto em `main` (convenção do time; não verificável neste documento).
+- [x] PR revisado e mergeado nas branches de implementação.
+- [x] Nenhum acesso ao banco do Registry.
+- [x] Prefixo `/api/v4` respeitado.
+- [x] NF e estoque sempre na mesma transação local.

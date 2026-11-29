@@ -1,13 +1,25 @@
 package com.fiap.mekano.supplies.infrastructure.migration;
 
+import com.fiap.mekano.supplies.infrastructure.entity.EstoqueEntity;
+import com.fiap.mekano.supplies.infrastructure.entity.ItemRequisicaoCompraEntity;
+import com.fiap.mekano.supplies.infrastructure.entity.MovimentoEstoqueEntity;
+import com.fiap.mekano.supplies.infrastructure.entity.NfEntradaEntity;
+import com.fiap.mekano.supplies.infrastructure.entity.RequisicaoCompraEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Table;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -71,6 +83,59 @@ class MigrationSmokeTest {
             assertThat(seed.getLong(2)).isEqualTo(5);
             assertThat(seed.getLong(3)).isEqualTo(3);
             assertThat(seed.getString(4)).isEqualTo("SEED");
+        }
+    }
+
+    @Test
+    @DisplayName("todas as colunas mapeadas pelas entidades existem nas migrations")
+    void mapeamentoJpaCorrespondeAsMigrations() throws Exception {
+        String url = "jdbc:h2:mem:migrations_jpa_mapping;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE";
+
+        Flyway.configure()
+                .dataSource(url, "sa", "")
+                .locations("classpath:db/migration")
+                .cleanDisabled(true)
+                .load()
+                .migrate();
+
+        List<Class<?>> entidades = List.of(
+                RequisicaoCompraEntity.class,
+                ItemRequisicaoCompraEntity.class,
+                EstoqueEntity.class,
+                MovimentoEstoqueEntity.class,
+                NfEntradaEntity.class);
+
+        try (Connection connection = DriverManager.getConnection(url, "sa", "");
+             Statement statement = connection.createStatement()) {
+            for (Class<?> entidade : entidades) {
+                String tabela = entidade.getAnnotation(Table.class).name();
+                Set<String> colunasBanco = new HashSet<>();
+                try (ResultSet colunas = statement.executeQuery("""
+                        select column_name
+                          from information_schema.columns
+                         where table_name = '""" + tabela + "'")) {
+                    while (colunas.next()) {
+                        colunasBanco.add(colunas.getString(1).toLowerCase(Locale.ROOT));
+                    }
+                }
+
+                Set<String> colunasMapeadas = new HashSet<>();
+                for (Class<?> atual = entidade;
+                     atual != null && atual != Object.class;
+                     atual = atual.getSuperclass()) {
+                    for (Field campo : atual.getDeclaredFields()) {
+                        Column coluna = campo.getAnnotation(Column.class);
+                        if (coluna != null && !coluna.name().isBlank()) {
+                            colunasMapeadas.add(coluna.name().toLowerCase(Locale.ROOT));
+                        }
+                    }
+                }
+
+                assertThat(colunasMapeadas)
+                        .as("colunas mapeadas em %s devem existir na tabela %s",
+                                entidade.getSimpleName(), tabela)
+                        .isSubsetOf(colunasBanco);
+            }
         }
     }
 }

@@ -4,8 +4,9 @@
 **Base local:** `http://localhost:8082/api/v4`
 **Registry:** `http://localhost:8081/api/v4`
 
-> **Sprint 2:** implementados os endpoints de requisição, o ciclo de vida e a API
-> interna de estoque descrita neste documento. NF de entrada pertence à Sprint 3.
+> **Status:** todos os endpoints descritos neste documento estão implementados:
+> requisição de compra, ciclo de vida, NF de entrada e API interna de estoque.
+> Detalhes complementares em [`resources/`](resources/).
 
 ---
 
@@ -65,8 +66,10 @@ Regras:
 - Pelo menos 1 item.
 - Sem peça duplicada.
 - Quantidade > 0.
-- `motivo` público: `ESTOQUE_MINIMO`.
-- `ORDEM_SERVICO` reservado para criação interna futura.
+- `motivo` público: somente `ESTOQUE_MINIMO` (aceito por compatibilidade; valores
+  diferentes retornam `400`).
+- O mapper não propaga `motivo`: o domínio sempre grava `ESTOQUE_MINIMO`.
+- `ORDEM_SERVICO` reservado para criação interna futura (ainda sem endpoint público).
 - Peças validadas via Registry:
   - não encontrada → `404`;
   - inativa → `409`.
@@ -160,9 +163,14 @@ Resposta `201`:
   ],
   "estoque": [
     {
+      "movimentoUuid": "cccccccc-cccc-cccc-cccc-cccccccccccc",
       "pecaUuid": "55555555-5555-5555-5555-555555555555",
+      "tipo": "CREDITO",
+      "origem": "NF_ENTRADA",
       "quantidade": 10,
-      "saldoAtualApos": 20
+      "saldoAtualApos": 20,
+      "saldoReservadoApos": 0,
+      "idempotencyKey": "nf:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb:55555555-5555-5555-5555-555555555555:CREDITO"
     }
   ]
 }
@@ -190,6 +198,9 @@ GET /api/v4/nf-entrada?page=0&size=20&status=ATIVA&requisicaoUuid=...&chaveAcess
 Resposta `200` com `content`, `page`, `size`, `totalElements` e `totalPages`.
 Filtro `status` inválido (diferente de `ATIVA`/`CANCELADA`) retorna `400`.
 
+> Na listagem, `itens` e `estoque` vêm vazios. Para obter itens e movimentos,
+> use `GET /api/v4/nf-entrada/{uuid}`.
+
 ### 3.3 Buscar por UUID
 
 ```http
@@ -210,8 +221,11 @@ Content-Type: application/json
 ```
 
 Respostas: `200` com a NF cancelada e os movimentos de estorno; `400` para
-motivo inválido; `404` para UUID inexistente; `409` para NF já cancelada ou
-saldo insuficiente.
+motivo inválido ou corpo ausente; `404` para UUID inexistente; `409` para NF já
+cancelada ou saldo insuficiente.
+
+> Embora o resource aceite corpo nulo, `NfEntrada.cancelar()` exige motivo não
+> em branco. Na prática, envie `{ "motivo": "..." }` (máximo 255 caracteres).
 
 Regras:
 
@@ -272,9 +286,13 @@ foi usada pela mesma operação:
 Regras:
 
 - Mesma `idempotencyKey` → `200` com `idempotente=true`, sem alterar saldo.
-- `DEBITO`/`CONSUMO`/`LIBERACAO` sem saldo → `409`.
-- `RESERVA` pode deixar `disponivel` negativo.
+- `DEBITO`/`CONSUMO` sem `saldoAtual` suficiente → `409`.
+- `LIBERACAO`/`CONSUMO` sem `saldoReservado` suficiente → `409`.
+- `RESERVA` não valida `disponivel` e pode deixá-lo negativo; consulte
+  `GET /internal/estoque/{pecaUuid}` antes de reservar.
 - `@RolesAllowed("service:estoque")` comentado.
+- Convenção de integração para OS/Orçamento em
+  [`resources/EstoqueResource.md`](resources/EstoqueResource.md).
 
 ### 4.2 Consultar saldo
 
