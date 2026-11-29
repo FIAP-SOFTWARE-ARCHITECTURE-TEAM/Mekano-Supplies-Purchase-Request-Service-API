@@ -175,9 +175,18 @@ Os testes usam **H2 em memória (modo PostgreSQL)**, sem depender de Docker:
 ./mvnw -B -ntp verify
 ```
 
-- `MigrationSmokeTest` aplica `V1`/`V2` do zero via Flyway.
+- `MigrationSmokeTest` aplica `V1`–`V6` do zero via Flyway; o banco real é validado no CI/Compose pelo Newman.
 - Testes de contrato do client do Registry usam **WireMock**.
-- O cenário E2E com os serviços reais está documentado no README do Registry e pode ser executado pelo script `scripts/Test-RegistrySuppliesE2E.ps1` do repositório Registry.
+- Com Registry e Supplies no ar, a suíte funcional roda via Newman:
+
+```bash
+newman run docs/postman/Mekano-Supplies.postman_collection.json \
+  -e docs/postman/Mekano-Supplies.local.postman_environment.json \
+  --reporters cli
+```
+
+- O CI (`.github/workflows/ci.yml`) faz `./mvnw -B -ntp verify`, sobe os dois stacks com Docker Compose e publica `newman/report.xml` junto com os relatórios JaCoCo.
+- O cenário E2E com os serviços reais também está documentado no README do Registry e pode ser executado pelo script `scripts/Test-RegistrySuppliesE2E.ps1` do repositório Registry.
 - Testes REST usam `@InjectMock` do `PecaCatalogPort` e RestAssured.
 
 ---

@@ -174,10 +174,10 @@ Contratos detalhados por resource:
 - [x] Integração com o batch do Registry.
 - [x] Migrations V1–V6 aplicadas do zero (validação H2 via `MigrationSmokeTest`).
 - [x] Seed de estoque inicial.
-- [ ] DBeaver conectando em `localhost:5434/mekano_supplies` (depende de Docker em execução).
+- [x] Banco PostgreSQL acessível em `localhost:5434/mekano_supplies` via Docker Compose.
 - [x] README e `docs/` completos, incluindo guias por resource.
-- [x] CI configurado para `mvn -B verify`.
-- [ ] Validação final da suíte completa e do Newman com os dois serviços no ar.
+- [x] CI configurado para `./mvnw -B -ntp verify` + Newman (Registry e Supplies no ar).
+- [x] Validação final da suíte completa e do Newman com os dois serviços no ar (2026-11-29).
 - [x] Testes e Postman migrados na branch final `test/sprint-5-testes-e-postman`.
 
 ---

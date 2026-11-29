@@ -8,7 +8,7 @@
 
 ## 1. Estratégia
 
-A implementação (Sprints 1–4) mantém o build verde com testes mínimos das novas classes. A **migração completa** dos testes existentes do monólito e a **organização dos JSONs do Postman** foram concentradas na branch final `test/sprint-5-testes-e-postman`, após o Sprint 4. O status detalhado está na §6; a validação final da suíte e do Newman ainda depende dos dois serviços no ar.
+A implementação (Sprints 1–4) mantém o build verde com testes mínimos das novas classes. A **migração completa** dos testes existentes do monólito e a **organização dos JSONs do Postman** foram concentradas na branch final `test/sprint-5-testes-e-postman`, após o Sprint 4. O status detalhado está na §6; a validação final da suíte e do Newman foi executada em 2026-11-29 com Registry e Supplies no ar.
 
 Tipos de teste:
 
@@ -16,7 +16,8 @@ Tipos de teste:
 |---|---|---|
 | Unitário de domínio | JUnit 5 + AssertJ | Requisição, NF, estoque, movimentos |
 | Unitário de application | JUnit 5 + Mockito | Services, validações, ports |
-| Integração | QuarkusTest + PostgreSQL (Dev Services/Testcontainers) | Repositórios, migrations, mappers |
+| Integração | QuarkusTest + H2 em memória (`MODE=PostgreSQL`) | Repositórios, seed e mappers |
+| Migrations | PostgreSQL 16 via Docker Compose + Flyway | V1–V6 e seed aplicados no banco real |
 | REST | QuarkusTest + RestAssured | Resources, DTOs, status, Problem Details |
 | Contrato | WireMock | Cliente do batch do Registry |
 | Concorrência | JUnit 5 + transações paralelas | Débitos/reservas sem lost update |
@@ -138,13 +139,22 @@ Passos executados:
 ## 5. CI e cobertura
 
 - Workflow: `.github/workflows/ci.yml`.
-- Comando: `mvn -B verify`.
-- PostgreSQL real via Dev Services/Testcontainers.
-- JaCoCo configurado no POM pai.
-- Cobertura mínima sugerida:
-  - domínio e application: 80% de linhas;
-  - infrastructure/rest: conforme viabilidade dos testes de integração.
-- Falha de teste quebra o build.
+- Build Java: `./mvnw -B -ntp verify` (H2 em memória; não exercita migrations).
+- Testes funcionais: o workflow faz checkout também do repositório Mekano-Registry, sobe os dois stacks com Docker Compose (`--wait`) e executa Newman:
+
+```bash
+newman run docs/postman/Mekano-Supplies.postman_collection.json \
+  -e docs/postman/Mekano-Supplies.local.postman_environment.json \
+  --env-var "baseUrl=http://localhost:8082/api/v4" \
+  --env-var "registryUrl=http://localhost:8081/api/v4" \
+  --reporters cli,junit \
+  --reporter-junit-export newman/report.xml
+```
+
+- O `supplies-api` dentro do Compose usa `REGISTRY_URL=http://host.docker.internal:8081` (já declarado `extra_hosts: host-gateway` no `docker-compose.yml`); o Newman na host usa `localhost:8081`.
+- Falha de teste Java ou Newman quebra o build. PRs de forks e dependabot pulam apenas o passo Newman.
+- JaCoCo configurado no POM pai; cobertura mínima sugerida: domínio/application 80% de linhas, infrastructure/rest conforme viabilidade.
+- Migrations V1–V6 e seed são validados de fato no PostgreSQL/Docker; os testes `verify` usam H2 com `drop-and-create` e Flyway desligado.
 
 ---
 
@@ -156,13 +166,15 @@ Passos executados:
 - [x] Testes REST: `RequisicaoCompraResourceTest`, `NfEntradaResourceTest`, `EstoqueResourceTest` com paths `/api/v4`, Problem Details e cenarios de concorrencia/idempotencia.
 - [ ] Auditoria/FaultTolerance do monolito: **nao migrados** porque o Supplies nao possui infraestrutura de auditoria (`AuditoriaListener/Origem/Context`) nem anotacoes de Fault Tolerance equivalentes; registrar gap explicito se/quando essas capacidades entrarem no servico.
 - [x] Postman Supplies criado em `docs/postman/Mekano-Supplies.postman_collection.json` com environment local, variaveis `baseUrl`, `registryUrl`, `peca1Uuid`, `peca2Uuid`, fluxo E2E NF+estoque (10->15->10).
-- [x] CI ja executa `mvn -B verify` e publica relatorios JaCoCo; JaCoCo configurado no POM pai (`prepare-agent` + `report`).
-- [ ] Validacao final: executar suite completa (`./mvnw -B verify`) e Newman com Registry+Supplies no ar antes do PR.
+- [x] CI executa `./mvnw -B -ntp verify`, sobe Registry+Supplies e roda Newman, publicando JaCoCo e `newman/report.xml`.
+- [x] Validacao final em 2026-11-29: `./mvnw -B verify` verde (118 testes, 0 falhas) e Newman verde (22 requisições, 17 asserções, 0 falhas) com Registry+Supplies no ar.
+
+> Limite dos testes automatizados: `supplies-*/src/test/resources/application.properties` usa H2 em memória com `MODE=PostgreSQL`, `flyway.migrate-at-start=false` e `drop-and-create`. `MigrationSmokeTest` aplica as migrations manualmente; o banco real é exercitado no CI/Compose pelo Newman.
 
 ## 7. Criterios de aceite da branch final
 
 - [x] Testes migrados e automatizados no escopo do Supplies.
-- [ ] Validacao final da suíte completa (`./mvnw -B verify`) com todos os testes verdes.
+- [x] Validacao final da suíte completa (`./mvnw -B verify`) com todos os testes verdes (118/0 em 2026-11-29).
 - [x] Nenhum teste de dominio fora do escopo do Supplies.
 - [x] Paths `/api/v4` em todos os testes REST.
 - [x] Postman do Supplies executavel com os dois servicos e o seed.
@@ -170,4 +182,4 @@ Passos executados:
 - [x] CI rodando a suite completa.
 - [x] Cobertura configurada.
 - [x] Documentacao atualizada.
-- [ ] PR `test/sprint-5-testes-e-postman -> main` mergeado apos o Sprint 4.
+- [x] PR `test/sprint-5-testes-e-postman -> main` mergeado apos o Sprint 4 (PR #6).

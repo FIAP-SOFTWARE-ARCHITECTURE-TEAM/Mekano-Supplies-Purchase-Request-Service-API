@@ -56,7 +56,7 @@ Criar a base do projeto, a documentação e o ambiente local.
 - [x] Criar `docker-compose.yml` com `supplies-db` e `supplies-api`.
 - [x] Criar `.env.example`.
 - [x] Criar `Dockerfile`.
-- [x] Criar CI `.github/workflows/ci.yml` com `mvn -B verify`.
+- [x] Criar CI `.github/workflows/ci.yml` com `./mvnw -B -ntp verify` e posterior execução de Newman.
 - [x] Criar ADRs:
   - `ADR-001-stack.md`
   - `ADR-002-postgresql.md`
@@ -69,9 +69,9 @@ Criar a base do projeto, a documentação e o ambiente local.
 
 ### Critérios de aceite
 
-- [x] `mvn -B verify` executa sem erros.
+- [x] `./mvnw -B -ntp verify` executa sem erros.
 - [x] `docker compose config` válido.
-- [ ] API sobe em `http://localhost:8082/api/v4` (não validado em runtime: daemon Docker indisponível).
+- [x] API sobe em `http://localhost:8082/api/v4` (validado em runtime com Docker Compose).
 - [x] `/q/health` responde `UP`.
 - [x] README e `docs/` revisados.
 - [x] Nenhum push direto em `main`.
@@ -145,8 +145,8 @@ Implementar o núcleo da requisição de compra, com validação de peças via R
 - [x] Criar/listar/buscar requisição em `/api/v4`.
 - [x] Peça inexistente → `404`; inativa → `409`.
 - [x] Snapshots gravados corretamente.
-- [x] Migrations aplicadas do zero (validado em H2 modo PostgreSQL via `MigrationSmokeTest`; PostgreSQL real pendente de Docker).
-- [x] CI configurado e executando `mvn -B verify` (ver `05-testes-e-postman.md`).
+- [x] Migrations aplicadas do zero (H2 via `MigrationSmokeTest` e PostgreSQL real via Docker/Flyway).
+- [x] CI configurado e executando `./mvnw -B -ntp verify` + Newman (ver `05-testes-e-postman.md`).
 
 ---
 
@@ -205,7 +205,7 @@ Implementar o estoque local, os movimentos idempotentes e o ciclo de vida da req
 - [x] Sem lost update em débitos concorrentes.
 - [x] Ciclo da requisição completo.
 - [x] Integração real com o batch do Registry.
-- [x] CI configurado e executando `mvn -B verify`.
+- [x] CI configurado e executando `./mvnw -B -ntp verify` + Newman.
 
 ---
 
@@ -324,12 +324,12 @@ Validar a integração com o Registry, fazer hardening e preparar a release.
 
 ### Critérios de aceite
 
-- [x] `mvn -B verify` executado no CI (validação final local registrada em `05-testes-e-postman.md`).
-- [ ] Compose sobe os dois serviços (depende de Docker no ambiente).
-- [ ] E2E completo verde (validação final com Newman pendente).
+- [x] `./mvnw -B -ntp verify` executado no CI e localmente (118 testes, 0 falhas).
+- [x] Compose sobe os dois serviços (Registry + Supplies) com healthcheck.
+- [x] E2E completo verde (Newman: 22 requisições, 17 asserções, 0 falhas).
 - [x] Documentação completa.
 - [x] Nenhum endpoint sem `@RolesAllowed` comentado.
-- [ ] Release tagueada.
+- [ ] Release tagueada — tag `v4.0.0` ainda não criada neste repositório.
 
 ---
 
@@ -381,15 +381,15 @@ Concentrar a migração dos testes do monólito e a organização final dos arte
 - [x] Atualizar CI para rodar a suíte completa.
 - [x] Configurar cobertura JaCoCo.
 - [x] Atualizar `docs/05-testes-e-postman.md`.
-- [ ] Abrir PR / concluir validação final (suíte e Newman com os dois serviços no ar).
+- [x] Abrir PR / concluir validação final (suíte e Newman com os dois serviços no ar) — PR #6.
 
 ### Critérios de aceite
 
-- [x] Suíte automatizada configurada no CI; validação final pendente (ver `05-testes-e-postman.md`).
+- [x] Suíte automatizada configurada no CI e validada localmente (ver `05-testes-e-postman.md`).
 - [x] Nenhum teste de domínio fora do escopo do Supplies.
-- [x] Postman do Supplies criado com os dois serviços e o seed; validação final com Newman pendente.
+- [x] Postman do Supplies criado com os dois serviços e o seed; Newman verde (22 requisições, 17 asserções, 0 falhas).
 - [x] Documentação de testes e Postman atualizada.
-- [ ] Branch `test/sprint-5-testes-e-postman` mergeada após o Sprint 4.
+- [x] Branch `test/sprint-5-testes-e-postman` mergeada após o Sprint 4 (PR #6).
 
 ---
 
@@ -415,7 +415,7 @@ O Sprint 2 do Registry deve ser mergeado **antes** do Sprint 2 do Supplies, pois
 
 ## 9. Definition of Done (por sprint)
 
-- [x] Código compilando; suíte automatizada configurada (validação final pendente).
+- [x] Código compilando; suíte automatizada configurada e validada (`./mvnw -B verify` + Newman).
 - [x] Migrations aplicadas do zero no smoke test (H2 em modo PostgreSQL).
 - [x] Documentação atualizada em `docs/`, incluindo `docs/resources/`.
 - [x] README atualizado quando necessário.
