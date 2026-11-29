@@ -58,7 +58,11 @@ O Supplies é o serviço de **suprimentos e inventário** do Mekano. Ele central
 - `POST /api/v4/internal/estoque/movimentos`.
 - `GET /api/v4/internal/estoque/{pecaUuid}`.
 - `GET /api/v4/internal/estoque/abaixo-minimo`.
-- Preparada para consumidores futuros de estoque.
+- Ponto de integração para Ordem de Serviço e Orçamento:
+  - Orçamento aprovado → `RESERVA`;
+  - orçamento reprovado/cancelado/expirado ou OS cancelada → `LIBERACAO`;
+  - OS em execução → `CONSUMO`.
+- Detalhamento em [`resources/EstoqueResource.md`](resources/EstoqueResource.md).
 
 ### 2.5 Infraestrutura e entrega
 
@@ -152,24 +156,29 @@ A NF de entrada chamava `creditarSaldo` na própria `Peca`, dentro do mesmo banc
 
 Explicação completa em [`adr/ADR-003-ownership-estoque.md`](adr/ADR-003-ownership-estoque.md).
 
+Contratos detalhados por resource:
+[`EstoqueResource.md`](resources/EstoqueResource.md),
+[`NfEntradaResource.md`](resources/NfEntradaResource.md) e
+[`RequisicaoCompraResource.md`](resources/RequisicaoCompraResource.md).
+
 ---
 
 ## 5. Critérios de aceite do serviço
 
-- [ ] Estoque com saldo, reservado, mínimo e movimentos em `/api/v4`.
-- [ ] Requisição de compra: criar, listar, buscar, enviar, receber e cancelar.
+- [x] Estoque com saldo, reservado, mínimo e movimentos em `/api/v4`.
+- [x] Requisição de compra: criar, listar, buscar, enviar, receber e cancelar.
 - [x] NF de entrada: registrar, listar, buscar e cancelar.
 - [x] NF e estoque na mesma transação local.
 - [x] Cancelamento de NF com estorno e `409` em saldo insuficiente.
 - [x] Idempotência no ledger de estoque.
 - [x] Integração com o batch do Registry.
-- [x] Migrations finais aplicadas do zero.
+- [x] Migrations V1–V6 aplicadas do zero (validação H2 via `MigrationSmokeTest`).
 - [x] Seed de estoque inicial.
-- [ ] DBeaver conectando em `localhost:5434/mekano_supplies`.
-- [ ] README e `docs/` completos.
-- [ ] CI verde.
-- [ ] Nenhum push direto em `main`.
-- [ ] Testes e Postman migrados na branch final `test/sprint-5-testes-e-postman`.
+- [ ] DBeaver conectando em `localhost:5434/mekano_supplies` (depende de Docker em execução).
+- [x] README e `docs/` completos, incluindo guias por resource.
+- [x] CI configurado para `mvn -B verify`.
+- [ ] Validação final da suíte completa e do Newman com os dois serviços no ar.
+- [x] Testes e Postman migrados na branch final `test/sprint-5-testes-e-postman`.
 
 ---
 

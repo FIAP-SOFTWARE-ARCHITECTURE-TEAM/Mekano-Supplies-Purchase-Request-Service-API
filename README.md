@@ -1,10 +1,10 @@
 # Mekano Supplies Purchase Request Service API
 
-API de **estoque, requisição de compra e NF de entrada** do projeto **Mekano** — **Sprint 2**.
+API de **estoque, requisição de compra e NF de entrada** do projeto **Mekano** — **Sprint 5**.
 
-> **Status atual:** Sprint 2 (estoque e ciclo da requisição). Requisições, transições,
-> movimentos idempotentes e consulta de estoque estão implementados. NF de entrada
-> pertence à Sprint 3.
+> **Status atual:** features das Sprints 1–4 implementadas. Requisições, transições,
+> movimentos idempotentes, consulta de estoque e NF de entrada com crédito/estorno
+> estão implementados. A Sprint 5 cobre testes e Postman.
 
 > **Prefixo de todos os endpoints:** `/api/v4`
 >
@@ -34,16 +34,18 @@ O Supplies é o serviço de **suprimentos e inventário** do Mekano. Ele é resp
   - listar;
   - buscar;
   - cancelar (com estorno de estoque).
-- **API interna de estoque** para consumidores futuros.
+- **API interna de estoque** para consumidores atuais e futuros (Ordem de Serviço e Orçamento):
+  reserva, liberação, consumo e consulta de saldo.
 
-### Sprint 2 — estoque e ciclo da requisição
+### Estoque e ciclo da requisição
 
 - Movimentos `CREDITO`, `DEBITO`, `RESERVA`, `LIBERACAO` e `CONSUMO` registrados
   em ledger com chave idempotente.
 - Débitos serializados por lock pessimista na linha do estoque.
-- A criação da requisição inicializa linhas de estoque; recebimento não credita
-  saldo (crédito é responsabilidade da NF de entrada na Sprint 3).
+- A criação da requisição inicializa linhas de estoque; o recebimento não credita
+  saldo. O crédito acontece no registro da NF de entrada (já implementado).
 - Contratos: [`docs/04-contratos-api.md`](docs/04-contratos-api.md).
+- Guia de integração: [`docs/resources/EstoqueResource.md`](docs/resources/EstoqueResource.md).
 
 ## 2. O que este serviço NÃO faz
 
@@ -206,9 +208,9 @@ Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
 
 ## 8. Seed inicial
 
-> **Previsto para o Sprint 2/3.** A migration `V6__seed_estoque_inicial.sql` ainda
-> não existe nesta branch (Sprint 1 cobre apenas `V1` e `V2`). Quando implementada,
-> criará o estoque das peças do seed do Registry:
+> **Implementado.** A migration `V6__seed_estoque_inicial.sql` aplica o estoque
+> das peças do seed do Registry. Ela é idempotente (`WHERE NOT EXISTS`) e
+> compatível com PostgreSQL e com o H2 usado no smoke test de migrations:
 
 | Peça | UUID | saldo_atual | saldo_reservado | estoque_minimo |
 |---|---|---|---|---|
@@ -221,18 +223,13 @@ Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
 
 ## 9. Endpoints
 
-### 9.1 Implementados (Sprint 1)
+### 9.1 Públicos — implementados
 
 | Método | Endpoint | Descrição |
 |---|---|---|
 | POST | `/api/v4/requisicoes-compra` | Cria requisição `ABERTA` com `motivo=ESTOQUE_MINIMO` |
 | GET | `/api/v4/requisicoes-compra` | Lista com filtros (`status`, `motivo`, `pecaUuid`) e paginação |
 | GET | `/api/v4/requisicoes-compra/{uuid}` | Busca por UUID |
-
-### 9.2 Previstos (Sprints 2 e 3)
-
-| Método | Endpoint | Descrição |
-|---|---|---|
 | POST | `/api/v4/requisicoes-compra/{uuid}/enviar` | `ABERTA → ENVIADA` |
 | POST | `/api/v4/requisicoes-compra/{uuid}/receber` | `ENVIADA`/`COMPRA_APROVADA → PRODUTO_RECEBIDO` |
 | POST | `/api/v4/requisicoes-compra/{uuid}/cancelar` | `ABERTA → CANCELADA` |
@@ -241,7 +238,7 @@ Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
 | GET | `/api/v4/nf-entrada/{uuid}` | Busca NF + itens + movimentos |
 | POST | `/api/v4/nf-entrada/{uuid}/cancelar` | `ATIVA → CANCELADA` + estorna estoque |
 
-### 9.3 Internos (estoque — Sprint 2)
+### 9.2 Internos — implementados
 
 | Método | Endpoint | Descrição |
 |---|---|---|
@@ -250,12 +247,15 @@ Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
 | GET | `/api/v4/internal/estoque/abaixo-minimo` | Lista peças abaixo do mínimo |
 
 Contratos completos em [`docs/04-contratos-api.md`](docs/04-contratos-api.md).
+Guias por resource: [`EstoqueResource`](docs/resources/EstoqueResource.md),
+[`NfEntradaResource`](docs/resources/NfEntradaResource.md) e
+[`RequisicaoCompraResource`](docs/resources/RequisicaoCompraResource.md).
 
 ---
 
 ## 10. Roles (futuras, comentadas)
 
-A autenticação está **fora do escopo** desta fase. Os endpoints terão `@RolesAllowed` comentado com `TODO`:
+A autenticação está **fora do escopo** desta fase. Os endpoints possuem `@RolesAllowed` comentado com `TODO`:
 
 | Endpoint | Roles propostas |
 |---|---|
@@ -279,7 +279,6 @@ Detalhes em [`docs/07-decisoes-e-riscos.md`](docs/07-decisoes-e-riscos.md).
 - Auditoria/FaultTolerance do monolito: gap explicito documentado em `docs/05-testes-e-postman.md` (sem infraestrutura equivalente no Supplies).
 - Estrategia completa em [`docs/05-testes-e-postman.md`](docs/05-testes-e-postman.md).
 
----
 ---
 
 ## 12. Branches e fluxo de entrega
@@ -316,6 +315,9 @@ Plano detalhado em [`docs/02-plano-de-tarefas.md`](docs/02-plano-de-tarefas.md).
 | [`docs/05-testes-e-postman.md`](docs/05-testes-e-postman.md) | Migração de testes e Postman |
 | [`docs/06-operacao-local.md`](docs/06-operacao-local.md) | Docker, DBeaver, variáveis e troubleshooting |
 | [`docs/07-decisoes-e-riscos.md`](docs/07-decisoes-e-riscos.md) | ADRs, decisões e riscos |
+| [`docs/resources/EstoqueResource.md`](docs/resources/EstoqueResource.md) | Tipos/origens de movimento e qual endpoint OS/Orçamento consome |
+| [`docs/resources/NfEntradaResource.md`](docs/resources/NfEntradaResource.md) | NF, crédito/estorno e DTOs reais |
+| [`docs/resources/RequisicaoCompraResource.md`](docs/resources/RequisicaoCompraResource.md) | Ciclo da requisição e motivos `ESTOQUE_MINIMO`/`ORDEM_SERVICO` |
 | [`docs/adr/ADR-003-ownership-estoque.md`](docs/adr/ADR-003-ownership-estoque.md) | Explicação completa da mudança de escopo do estoque |
 | [`docs/adr/ADR-005-idempotencia-estoque.md`](docs/adr/ADR-005-idempotencia-estoque.md) | Idempotência e consistência do estoque |
 

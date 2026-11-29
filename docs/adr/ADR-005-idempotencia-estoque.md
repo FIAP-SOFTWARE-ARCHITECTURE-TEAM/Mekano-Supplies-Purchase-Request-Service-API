@@ -1,7 +1,7 @@
 # ADR-005 — Idempotência e consistência do estoque
 
 **Status:** Aceita
-**Fase:** 2
+**Fase:** 4
 **Data:** 2026-11-26
 
 ---
@@ -13,7 +13,8 @@ O estoque é um recurso compartilhado e sensível a concorrência. No Supplies, 
 - NF de entrada (crédito);
 - cancelamento de NF (estorno);
 - requisição de compra (criação da linha de estoque);
-- consumidores futuros (reserva, liberação, consumo).
+- consumidores via API interna, incluindo Ordem de Serviço e Orçamento
+  (reserva, liberação, consumo).
 
 A NF precisa ser registrada e creditar estoque de forma consistente. O cancelamento precisa estornar sem deixar saldo negativo.
 

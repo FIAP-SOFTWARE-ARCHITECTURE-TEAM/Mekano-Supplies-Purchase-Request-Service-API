@@ -19,7 +19,7 @@
 
 ## 2. Roles futuras (comentadas)
 
-A autenticação está fora do escopo. Todos os endpoints terão `@RolesAllowed` comentado com `TODO`.
+A autenticação está fora do escopo. Todos os endpoints possuem `@RolesAllowed` comentado com `TODO`.
 
 ### Requisições de compra
 
@@ -132,5 +132,8 @@ Detalhes em [`adr/ADR-005-idempotencia-estoque.md`](adr/ADR-005-idempotencia-est
 
 - [`adr/ADR-003-ownership-estoque.md`](adr/ADR-003-ownership-estoque.md)
 - [`adr/ADR-005-idempotencia-estoque.md`](adr/ADR-005-idempotencia-estoque.md)
+- [`resources/EstoqueResource.md`](resources/EstoqueResource.md): integração de OS/Orçamento
+- [`resources/NfEntradaResource.md`](resources/NfEntradaResource.md)
+- [`resources/RequisicaoCompraResource.md`](resources/RequisicaoCompraResource.md)
 - [`05-testes-e-postman.md`](05-testes-e-postman.md)
 - [`03-modelo-de-dados.md`](03-modelo-de-dados.md)

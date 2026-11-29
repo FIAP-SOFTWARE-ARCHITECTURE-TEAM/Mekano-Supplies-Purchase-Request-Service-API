@@ -1,48 +1,128 @@
 {
   "info": {
-    "name": "Mekano Supplies Purchase Request Service API",
-    "_postman_id": "8d5d2f7e-7db7-4d62-9f53-2e5a2d6f9a10",
+    "_postman_id": "4aee3c6e-a513-4cda-b438-3a9d3db78536",
+    "name": "Mekano Supplies Service API",
     "description": "Colecao focada no dominio Supplies (requisicao de compra, NF de entrada e estoque interno). Fluxo E2E usa Registry + Supplies.",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "29252768"
   },
-  "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8082/api/v4" },
-    { "key": "registryUrl", "value": "http://localhost:8081/api/v4" },
-    { "key": "peca1Uuid", "value": "55555555-5555-5555-5555-555555555555" },
-    { "key": "peca2Uuid", "value": "66666666-6666-6666-6666-666666666666" },
-    { "key": "requisicaoUuid", "value": "" },
-    { "key": "nfEntradaUuid", "value": "" },
-    { "key": "chaveAcesso", "value": "35200612345678000190550000001234567890123456" }
-  ],
   "item": [
     {
       "name": "Estoque",
       "item": [
         {
           "name": "Consultar estoque PEA-001",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}"
-          }
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "{{peca1Uuid}}"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Listar abaixo do minimo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/internal/estoque/abaixo-minimo?page=0&size=20"
-          }
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/abaixo-minimo?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "abaixo-minimo"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Movimentar estoque (idempotente)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pecaUuid\": \"{{peca1Uuid}}\",\n  \"tipo\": \"CREDITO\",\n  \"quantidade\": 1,\n  \"origem\": \"AJUSTE\",\n  \"idempotencyKey\": \"postman-ajuste-001\"\n}"
+              "raw": "{\n  \"pecaUuid\": \"{{peca1Uuid}}\",\n  \"tipo\": \"CREDITO\",\n  \"quantidade\": 1,\n  \"origem\": \"AJUSTE\",\n  \"idempotencyKey\": \"postman-ajuste-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
             },
-            "url": "{{baseUrl}}/internal/estoque/movimentos"
-          }
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/movimentos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "movimentos"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -66,33 +146,256 @@
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"itens\": [\n    { \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 5 }\n  ],\n  \"observacao\": \"Reposicao via Postman\"\n}"
             },
-            "url": "{{baseUrl}}/requisicoes-compra"
-          }
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Criar requisicao para Cancelar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });\nvar json = pm.response.json();\npm.collectionVariables.set('requisicaoCancelarUuid', json.uuid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 10 }\n  ],\n  \"observacao\": \"Requisição teste para ser cancelada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Listar requisicoes",
-          "request": { "method": "GET", "url": "{{baseUrl}}/requisicoes-compra?page=0&size=20" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Buscar requisicao por UUID",
-          "request": { "method": "GET", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Enviar requisicao",
-          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/enviar" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/enviar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "enviar"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Receber requisicao",
-          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "receber"
+              ]
+            }
+          },
+          "response": []
         },
         {
-          "name": "Cancelar requisicao (apenas ABERTA/ESTOQUE_MINIMO)",
-          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/cancelar" }
+          "name": "Cancelar requisicao - 409 (Requisição já Recebida)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/cancelar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "cancelar"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancelar requisicao - 200 (Req Aberta fora do Escopo OS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoCancelarUuid}}/cancelar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoCancelarUuid}}",
+                "cancelar"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -105,41 +408,161 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
-                  "var json = pm.response.json();",
-                  "pm.collectionVariables.set('nfEntradaUuid', json.uuid);"
-                ],
-                "type": "text/javascript"
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });\nvar json = pm.response.json();\npm.collectionVariables.set('nfEntradaUuid', json.uuid);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Função para calcular o Dígito Verificador (Módulo 11) da NF-e\r\nfunction calcularDV(chave43) {\r\n    let peso = 2;\r\n    let soma = 0;\r\n    \r\n    for (let i = chave43.length - 1; i >= 0; i--) {\r\n        soma += parseInt(chave43.charAt(i)) * peso;\r\n        peso = (peso === 9) ? 2 : peso + 1;\r\n    }\r\n    \r\n    let resto = soma % 11;\r\n    let dv = 11 - resto;\r\n    return (dv >= 10) ? 0 : dv;\r\n}\r\n\r\n// 1. Componentes da Chave de Acesso\r\nconst cUF = \"35\"; // São Paulo\r\nconst aamm = \"2609\"; // Ano/Mês atual (AA/MM)\r\n\r\n// Gera CNPJ aleatório (14 dígitos)\r\nconst cnpj = String(Math.floor(Math.random() * 89999999) + 10000000) + \"0001\" + String(Math.floor(Math.random() * 89) + 10);\r\n\r\nconst mod = \"55\"; // Modelo (55 = NF-e)\r\nconst serie = \"001\"; // Série\r\n\r\n// Gera número da NF-e único (9 dígitos) baseado no Timestamp\r\nconst nNF = String(Date.now()).slice(-9); \r\n\r\nconst tpEmis = \"1\"; // Emissão normal\r\n\r\n// Gera código numérico aleatório (8 dígitos)\r\nconst cNF = String(Math.floor(Math.random() * 89999999) + 10000000); \r\n\r\n// 2. Monta os primeiros 43 dígitos\r\nconst chave43 = `${cUF}${aamm}${cnpj}${mod}${serie}${nNF}${tpEmis}${cNF}`;\r\n\r\n// 3. Calcula o dígito verificador e gera a chave final (44 dígitos)\r\nconst dv = calcularDV(chave43);\r\nconst chaveAcessoFinal = `${chave43}${dv}`;\r\n\r\n// 4. Salva a chave gerada como variável dinâmica da requisição\r\npm.collectionVariables.set(\"chaveAcessoDinamica\", chaveAcessoFinal);"
+                ]
               }
             }
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcesso}}\",\n  \"valorTotal\": 229.50\n}"
+              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcessoDinamica}}\",\n  \"valorTotal\": 229.50\n}",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
             },
-            "url": "{{baseUrl}}/nf-entrada"
-          }
+            "url": {
+              "raw": "{{baseUrl}}/nf-entrada",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "nf-entrada"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Listar NF de entrada",
-          "request": { "method": "GET", "url": "{{baseUrl}}/nf-entrada?page=0&size=20" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/nf-entrada?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "nf-entrada"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Buscar NF por UUID",
-          "request": { "method": "GET", "url": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}" }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "nf-entrada",
+                "{{nfEntradaUuid}}"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Cancelar NF de entrada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"motivo\": \"Cancelamento via Postman\"\n}" },
-            "url": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}/cancelar"
-          }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Cancelamento via Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}/cancelar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "nf-entrada",
+                "{{nfEntradaUuid}}",
+                "cancelar"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -162,18 +585,65 @@
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"itens\": [{ \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 5 }]\n}" },
-            "url": "{{baseUrl}}/requisicoes-compra"
-          }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [{ \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 5 }]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "2. Enviar requisicao",
-          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/enviar" }
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/enviar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "enviar"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "3. Receber requisicao",
-          "request": { "method": "POST", "url": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber" }
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "receber"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "4. Registrar NF (credito 10 -> 15)",
@@ -181,42 +651,152 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
-                  "pm.collectionVariables.set('nfEntradaUuid', pm.response.json().uuid);"
-                ],
-                "type": "text/javascript"
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });\npm.collectionVariables.set('nfEntradaUuid', pm.response.json().uuid);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Função para calcular o Dígito Verificador (Módulo 11) da NF-e\r\nfunction calcularDV(chave43) {\r\n    let peso = 2;\r\n    let soma = 0;\r\n    \r\n    for (let i = chave43.length - 1; i >= 0; i--) {\r\n        soma += parseInt(chave43.charAt(i)) * peso;\r\n        peso = (peso === 9) ? 2 : peso + 1;\r\n    }\r\n    \r\n    let resto = soma % 11;\r\n    let dv = 11 - resto;\r\n    return (dv >= 10) ? 0 : dv;\r\n}\r\n\r\n// 1. Componentes da Chave de Acesso\r\nconst cUF = \"35\"; // São Paulo\r\nconst aamm = \"2609\"; // Ano/Mês atual (AA/MM)\r\n\r\n// Gera CNPJ aleatório (14 dígitos)\r\nconst cnpj = String(Math.floor(Math.random() * 89999999) + 10000000) + \"0001\" + String(Math.floor(Math.random() * 89) + 10);\r\n\r\nconst mod = \"55\"; // Modelo (55 = NF-e)\r\nconst serie = \"001\"; // Série\r\n\r\n// Gera número da NF-e único (9 dígitos) baseado no Timestamp\r\nconst nNF = String(Date.now()).slice(-9); \r\n\r\nconst tpEmis = \"1\"; // Emissão normal\r\n\r\n// Gera código numérico aleatório (8 dígitos)\r\nconst cNF = String(Math.floor(Math.random() * 89999999) + 10000000); \r\n\r\n// 2. Monta os primeiros 43 dígitos\r\nconst chave43 = `${cUF}${aamm}${cnpj}${mod}${serie}${nNF}${tpEmis}${cNF}`;\r\n\r\n// 3. Calcula o dígito verificador e gera a chave final (44 dígitos)\r\nconst dv = calcularDV(chave43);\r\nconst chaveAcessoFinal = `${chave43}${dv}`;\r\n\r\n// 4. Salva a chave gerada como variável dinâmica da requisição\r\npm.collectionVariables.set(\"chaveAcessoDinamica\", chaveAcessoFinal);"
+                ]
               }
             }
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcesso}}\",\n  \"valorTotal\": 229.50\n}"
+              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcessoDinamica}}\",\n  \"valorTotal\": 229.50\n}",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
             },
-            "url": "{{baseUrl}}/nf-entrada"
-          }
+            "url": {
+              "raw": "{{baseUrl}}/nf-entrada",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "nf-entrada"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "5. Consultar estoque apos NF",
-          "request": { "method": "GET", "url": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}" }
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "{{peca1Uuid}}"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "6. Cancelar NF (estorno 15 -> 10)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"motivo\": \"Estorno do fluxo E2E\"\n}" },
-            "url": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}/cancelar"
-          }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Estorno do fluxo E2E\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/nf-entrada/{{nfEntradaUuid}}/cancelar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "nf-entrada",
+                "{{nfEntradaUuid}}",
+                "cancelar"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "7. Consultar estoque apos estorno",
-          "request": { "method": "GET", "url": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}" }
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "{{peca1Uuid}}"
+              ]
+            }
+          },
+          "response": []
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082/api/v4"
+    },
+    {
+      "key": "registryUrl",
+      "value": "http://localhost:8081/api/v4"
+    },
+    {
+      "key": "peca1Uuid",
+      "value": "55555555-5555-5555-5555-555555555555"
+    },
+    {
+      "key": "peca2Uuid",
+      "value": "66666666-6666-6666-6666-666666666666"
+    },
+    {
+      "key": "requisicaoUuid",
+      "value": "b740994d-00ab-4203-9415-75bb7637d1ad"
+    },
+    {
+      "key": "nfEntradaUuid",
+      "value": "d1cec765-6749-4b02-a73d-9813fa117452"
+    },
+    {
+      "key": "chaveAcessoDinamica",
+      "value": "35260913068588000146550019811341611913537215"
+    },
+    {
+      "key": "requisicaoCancelarUuid",
+      "value": "16b421b1-01b2-4050-99c9-123aaeecb502"
     }
   ]
 }

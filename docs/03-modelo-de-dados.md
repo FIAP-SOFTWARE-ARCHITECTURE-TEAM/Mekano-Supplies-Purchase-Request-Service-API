@@ -29,9 +29,9 @@
 | 5 | `V5__create_nf_entradas.sql` | `nf_entradas` |
 | 6 | `V6__seed_estoque_inicial.sql` | seed |
 
-> **Sprint 2:** `V1` a `V4` estão implementadas e são validadas do zero pelo
+> **Implementado:** `V1` a `V6` estão aplicadas e são validadas do zero pelo
 > `MigrationSmokeTest` (Flyway + H2 em modo PostgreSQL). A validação integral no
-> PostgreSQL 16 real ainda deve ser feita via `docker compose`.
+> PostgreSQL 16 real pode ser feita via `docker compose`.
 
 ---
 
@@ -239,6 +239,7 @@ Regras:
   Equivale ao `ON CONFLICT (peca_uuid) DO NOTHING` do PostgreSQL, mas também
   executa no H2 usado pelo smoke test de migrations.
 - `created_by = 'SEED'`.
+- O seed insere diretamente em `estoque`; **não** grava linha em `movimentos_estoque`.
 - O catálogo correspondente é criado pelo seed do Registry.
 
 ---

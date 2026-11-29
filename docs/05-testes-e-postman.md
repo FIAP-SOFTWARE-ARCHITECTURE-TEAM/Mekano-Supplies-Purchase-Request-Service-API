@@ -8,7 +8,7 @@
 
 ## 1. Estratégia
 
-A implementação (Sprints 1–4) mantém o build verde com testes mínimos das novas classes. A **migração completa** dos testes existentes do monólito e a **organização dos JSONs do Postman** são concentradas na branch final `test/sprint-5-testes-e-postman`, após o Sprint 4.
+A implementação (Sprints 1–4) mantém o build verde com testes mínimos das novas classes. A **migração completa** dos testes existentes do monólito e a **organização dos JSONs do Postman** foram concentradas na branch final `test/sprint-5-testes-e-postman`, após o Sprint 4. O status detalhado está na §6; a validação final da suíte e do Newman ainda depende dos dois serviços no ar.
 
 Tipos de teste:
 
@@ -81,21 +81,21 @@ Origem: `../Mekano-API/*/src/test`.
 
 ## 3. Testes novos obrigatórios
 
-- [ ] Concorrência:
+- [x] Concorrência:
   - dois `DEBITO` simultâneos não podem deixar saldo negativo;
   - duas `RESERVA` simultâneas não podem perder atualização.
-- [ ] Idempotência:
+- [x] Idempotência:
   - mesma `idempotency_key` duas vezes → um único movimento;
   - `idempotente=true` na segunda chamada.
-- [ ] NF + estoque:
+- [x] NF + estoque:
   - falha ao salvar NF → estoque não é creditado;
   - falha ao creditar estoque → NF não é salva;
   - cancelamento com saldo insuficiente → rollback e NF `ATIVA`.
-- [ ] Contrato do Registry:
+- [x] Contrato do Registry:
   - batch com peças encontradas/não encontradas;
   - peça inativa;
   - timeout/5xx → `503`.
-- [ ] Seed:
+- [x] Seed:
   - estoque inicial das duas peças.
 
 ---
@@ -104,9 +104,10 @@ Origem: `../Mekano-API/*/src/test`.
 
 Origem: `../Mekano-API/newman/Mekano_API_V2.0.postman_collection.json`.
 
-Destino: `docs/postman/Mekano-Supplies.postman_collection.json`.
+Destino: `docs/postman/Mekano-Supplies.postman_collection.json` (coleção e
+environment já criados; ver §6).
 
-Passos:
+Passos executados:
 
 1. Copiar a coleção de origem.
 2. Manter apenas as requisições de:
@@ -160,7 +161,8 @@ Passos:
 
 ## 7. Criterios de aceite da branch final
 
-- [ ] Todos os testes migrados e verdes.
+- [x] Testes migrados e automatizados no escopo do Supplies.
+- [ ] Validacao final da suíte completa (`./mvnw -B verify`) com todos os testes verdes.
 - [x] Nenhum teste de dominio fora do escopo do Supplies.
 - [x] Paths `/api/v4` em todos os testes REST.
 - [x] Postman do Supplies executavel com os dois servicos e o seed.
