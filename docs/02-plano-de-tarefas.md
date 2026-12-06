@@ -166,7 +166,7 @@ Implementar o estoque local, os movimentos idempotentes e o ciclo de vida da req
   - `DEBITO`: exige `saldo_atual >= qtd`;
   - `RESERVA`: `saldo_reservado += qtd`;
   - `LIBERACAO`: exige `saldo_reservado >= qtd`;
-  - `CONSUMO`: exige ambos >= qtd.
+  - `CONSUMO`: exige `saldo_atual >= qtd` (abate `saldo_reservado` até `0`).
 - [x] `EstoqueService`:
   - `obterOuCriar`;
   - `movimentar`;

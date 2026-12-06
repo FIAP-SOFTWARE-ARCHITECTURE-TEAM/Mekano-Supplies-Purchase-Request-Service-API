@@ -30,6 +30,27 @@ class EstoqueTest {
     }
 
     @Test
+    @DisplayName("permite consumo sem reserva previa ou com reserva parcial")
+    void consumoSemOuComReservaParcial() {
+        Estoque semReserva = Estoque.criar(PECA_UUID)
+                .aplicar(TipoMovimentoEstoque.CREDITO, 25)
+                .aplicar(TipoMovimentoEstoque.CONSUMO, 4);
+
+        assertThat(semReserva.getSaldoAtual()).isEqualTo(21);
+        assertThat(semReserva.getSaldoReservado()).isZero();
+        assertThat(semReserva.disponivel()).isEqualTo(21);
+
+        Estoque reservaParcial = Estoque.criar(PECA_UUID)
+                .aplicar(TipoMovimentoEstoque.CREDITO, 10)
+                .aplicar(TipoMovimentoEstoque.RESERVA, 2)
+                .aplicar(TipoMovimentoEstoque.CONSUMO, 4);
+
+        assertThat(reservaParcial.getSaldoAtual()).isEqualTo(6);
+        assertThat(reservaParcial.getSaldoReservado()).isZero();
+        assertThat(reservaParcial.disponivel()).isEqualTo(6);
+    }
+
+    @Test
     @DisplayName("nao permite debito, liberacao ou consumo acima dos saldos")
     void rejeitaSaldoInsuficiente() {
         Estoque estoque = Estoque.criar(PECA_UUID);

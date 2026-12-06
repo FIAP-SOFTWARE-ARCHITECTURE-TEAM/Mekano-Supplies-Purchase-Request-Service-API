@@ -87,8 +87,7 @@ public class Estoque {
                     saldoReservado, quantidade, "estoque.reserva.insuficiente");
             case CONSUMO -> {
                 novoSaldoAtual = subtrair(saldoAtual, quantidade, "estoque.saldo.insuficiente");
-                novoSaldoReservado = subtrair(
-                        saldoReservado, quantidade, "estoque.reserva.insuficiente");
+                novoSaldoReservado = Math.max(0L, saldoReservado - quantidade);
             }
         }
 

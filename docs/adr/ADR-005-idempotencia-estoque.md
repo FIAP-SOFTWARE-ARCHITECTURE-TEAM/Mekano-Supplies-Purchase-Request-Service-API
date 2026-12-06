@@ -137,7 +137,7 @@ WHERE peca_uuid = :pecaUuid
 | `DEBITO` | `saldo_atual -= qtd` | `saldo_atual >= qtd` |
 | `RESERVA` | `saldo_reservado += qtd` | quantidade > 0 |
 | `LIBERACAO` | `saldo_reservado -= qtd` | `saldo_reservado >= qtd` |
-| `CONSUMO` | `saldo_atual -= qtd` e `saldo_reservado -= qtd` | ambos >= qtd |
+| `CONSUMO` | `saldo_atual -= qtd` e `saldo_reservado = max(0, saldo_reservado - qtd)` | `saldo_atual >= qtd` |
 
 - `disponivel = saldo_atual - saldo_reservado`.
 - `saldo_reservado` pode ser maior que `saldo_atual` (sinaliza falta).

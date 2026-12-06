@@ -116,9 +116,9 @@ Paginação: `page` default `0`, `size` default `20`, **máximo `100`** (valores
 | `DEBITO` | `saldoAtual -= qtd` (falta saldo → `409`) | Existe para o **estorno da NF cancelada** e para saídas que não passaram por reserva. No monólito era `PecaRepositoryPort.debitarSaldo(...)`; aqui virou movimento com `origem=NF_ENTRADA_CANCELAMENTO` ou `AJUSTE`. |
 | `RESERVA` | `saldoReservado += qtd` | Existe pois, ao **aprovar um Orçamento**, a OS precisa separar as peças sem baixar o saldo físico. É o equivalente a `PecaRepositoryPort.reservarSaldo(...)` do monólito (RF13). `disponivel = saldoAtual - saldoReservado` mostra o que sobrou. |
 | `LIBERACAO` | `saldoReservado -= qtd` (reserva insuficiente → `409`) | Existe pois um **Orçamento pode ser reprovado, cancelado ou expirar**, e a reserva precisa voltar ao disponível sem mexer no saldo físico. Equivale a `liberarReserva(...)` no monólito. |
-| `CONSUMO` | `saldoAtual -= qtd` **e** `saldoReservado -= qtd` | Existe pois, ao **iniciar a execução da Ordem de Serviço**, a peça reservada é efetivamente baixada. Faz as duas subtrações em um único movimento/rótulo (RF16). Exige saldo físico **e** reserva suficientes. |
+| `CONSUMO` | `saldoAtual -= qtd` e `saldoReservado = max(0, saldoReservado - qtd)` | Existe pois, ao **iniciar a execução da Ordem de Serviço**, a peça é efetivamente baixada (RF16). Exige apenas `saldoAtual >= qtd`; se houver reserva, ela é abatida até zerar, permitindo também consumo direto sem reserva prévia. |
 
-**Atenção para OS/Orçamento:** `RESERVA` **não** valida `disponivel` — ele pode ficar negativo. Se o serviço consumidor precisa garantir disponibilidade, deve fazer `GET /{pecaUuid}` antes de reservar. Já `CONSUMO` exige que a reserva correspondente exista; reserve antes de consumir.
+**Atenção para OS/Orçamento:** `RESERVA` **não** valida `disponivel` — ele pode ficar negativo. Se o serviço consumidor precisa garantir disponibilidade, deve fazer `GET /{pecaUuid}` antes de reservar. Já `CONSUMO` não exige reserva prévia: abate `saldoReservado` até `0` caso não haja reserva suficiente.
 
 ### `OrigemMovimentoEstoque`
 
@@ -177,7 +177,7 @@ Regras de execução:
 | Mesma `idempotencyKey`, mesmos `pecaUuid/tipo/quantidade/origem/referenciaUuid` | `200` com `idempotente=true`, saldo intacto |
 | Mesma `idempotencyKey`, dados diferentes | `409` (`estoque.idempotency.conflito`) |
 | `DEBITO`/`CONSUMO` com `saldoAtual` insuficiente | `409` (`estoque.saldo.insuficiente`) |
-| `LIBERACAO`/`CONSUMO` com `saldoReservado` insuficiente | `409` (`estoque.reserva.insuficiente`) |
+| `LIBERACAO` com `saldoReservado` insuficiente | `409` (`estoque.reserva.insuficiente`) |
 | Soma estoura `long` | `409` (`estoque.saldo.limite`) |
 | Campo obrigatório ausente / quantidade ≤ 0 / chave > 200 | `400` |
 | Violação da constraint única no `INSERT` do ledger | convertida para `409` |

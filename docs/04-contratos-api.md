@@ -287,7 +287,7 @@ Regras:
 
 - Mesma `idempotencyKey` → `200` com `idempotente=true`, sem alterar saldo.
 - `DEBITO`/`CONSUMO` sem `saldoAtual` suficiente → `409`.
-- `LIBERACAO`/`CONSUMO` sem `saldoReservado` suficiente → `409`.
+- `LIBERACAO` sem `saldoReservado` suficiente → `409`. (`CONSUMO` abate da reserva o que houver, zerando `saldoReservado` se `quantidade > saldoReservado`.)
 - `RESERVA` não valida `disponivel` e pode deixá-lo negativo; consulte
   `GET /internal/estoque/{pecaUuid}` antes de reservar.
 - `@RolesAllowed("service:estoque")` comentado.
