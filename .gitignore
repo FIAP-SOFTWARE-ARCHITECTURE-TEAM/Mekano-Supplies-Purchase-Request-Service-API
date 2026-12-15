@@ -75,3 +75,15 @@ secrets/
 *.orig
 *.rej
 ~$*
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+*.tfvars
+!*.tfvars.example
+backend.hcl
+!backend.hcl.example
+.secrets/
