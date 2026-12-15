@@ -1,0 +1,23 @@
+# Copie para terraform.tfvars (gitignored) apenas se precisar sobrescrever os defaults.
+# Nenhuma senha deve ser gravada aqui: o Terraform gera a senha e a armazena no Secrets Manager.
+aws_region  = "us-east-1"
+environment = "prod"
+vpc_name    = "mekano-vpc"
+
+private_subnet_tags = {
+  "kubernetes.io/role/internal-elb" = "1"
+}
+
+db_name                    = "mekano_supplies"
+db_username                = "mekano_supplies"
+db_instance_class          = "db.t4g.micro"
+db_allocated_storage       = 20
+db_max_allocated_storage   = 100
+db_multi_az                = false
+db_backup_retention_period = 0
+db_deletion_protection     = true
+db_skip_final_snapshot     = true
+
+# Opcional: SG dos worker nodes do EKS (output node_security_group_id).
+# Vazio libera a porta 5432 para o CIDR da VPC compartilhada.
+eks_nodes_security_group_id = ""
