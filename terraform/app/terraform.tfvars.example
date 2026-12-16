@@ -1,0 +1,11 @@
+# Copie para terraform.tfvars (gitignored) apenas se precisar sobrescrever os defaults.
+# Nenhuma senha deve ser gravada aqui: o Terraform do banco gera a senha e a armazena no Secrets Manager.
+aws_region  = "us-east-1"
+environment = "prod"
+
+eks_cluster_name         = "mekano-eks"
+k8s_namespace            = "mekano"
+k8s_service_account_name = "mekano-supplies-service"
+
+database_state_bucket = "mekano-terraform-state-us-east-1"
+database_state_key    = "services/supplies-service/prod/database/terraform.tfstate"

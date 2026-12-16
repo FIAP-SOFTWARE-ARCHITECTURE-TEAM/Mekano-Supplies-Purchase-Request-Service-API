@@ -1,0 +1,132 @@
+name: Infra App (Terraform)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Ação do Terraform"
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      confirm:
+        description: "Para destroy, digite exatamente: destroy-prod"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-mekano-supplies-app-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  DEPLOY_ENV: prod
+  TF_IN_AUTOMATION: "true"
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'mekano-terraform-state-us-east-1' }}
+  EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME || 'mekano-eks' }}
+  K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE || 'mekano' }}
+  K8S_SERVICE_ACCOUNT_NAME: ${{ vars.K8S_SERVICE_ACCOUNT_NAME || 'mekano-supplies-service' }}
+
+jobs:
+  app:
+    name: Terraform App (prod - ${{ inputs.action }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform/app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Guard destroy confirmation
+        if: ${{ inputs.action == 'destroy' && inputs.confirm != 'destroy-prod' }}
+        run: |
+          echo "Confirmacao invalida para destroy. Informe confirm=destroy-prod."
+          exit 1
+
+      - name: Validate required GitHub variables
+        env:
+          ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "${ROLE_ARN:-}" ]; then
+            echo "::error::Variable AWS_ROLE_ARN nao definida. Cadastre o ARN da role mekano-github-actions-infra."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify authenticated account
+        run: |
+          set -euo pipefail
+          CALLER_ARN="$(aws sts get-caller-identity --query Arn --output text)"
+          echo "Authenticated as: $CALLER_ARN"
+
+      - name: Preflight - validate shared EKS cluster
+        run: |
+          set -euo pipefail
+          if ! aws eks describe-cluster \
+            --name "${EKS_CLUSTER_NAME}" \
+            --region "${AWS_REGION}" >/dev/null 2>&1; then
+            echo "::error::Cluster EKS '${EKS_CLUSTER_NAME}' nao encontrado em ${AWS_REGION}. Aplique a stack 20-eks do mekano-shared-infra ou ajuste a variable EKS_CLUSTER_NAME."
+            exit 1
+          fi
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init -input=false -no-color \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=services/supplies-service/${DEPLOY_ENV}/app/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        if: ${{ inputs.action == 'plan' || inputs.action == 'apply' }}
+        run: |
+          terraform plan -input=false -no-color \
+            -var="environment=${DEPLOY_ENV}" \
+            -var="eks_cluster_name=${EKS_CLUSTER_NAME}" \
+            -var="k8s_namespace=${K8S_NAMESPACE}" \
+            -var="k8s_service_account_name=${K8S_SERVICE_ACCOUNT_NAME}" \
+            -out=tfplan
+
+      - name: Terraform Apply
+        if: ${{ inputs.action == 'apply' }}
+        run: terraform apply -input=false -auto-approve -no-color tfplan
+
+      - name: Show Terraform outputs
+        if: ${{ inputs.action == 'apply' }}
+        run: terraform output -no-color
+
+      - name: Terraform Destroy
+        if: ${{ inputs.action == 'destroy' }}
+        run: |
+          terraform destroy -input=false -auto-approve -no-color \
+            -var="environment=${DEPLOY_ENV}" \
+            -var="eks_cluster_name=${EKS_CLUSTER_NAME}" \
+            -var="k8s_namespace=${K8S_NAMESPACE}" \
+            -var="k8s_service_account_name=${K8S_SERVICE_ACCOUNT_NAME}"

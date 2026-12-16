@@ -25,7 +25,7 @@ terraform/
 │   ├── terraform.tfvars.example
 │   ├── variables.tf
 │   └── .terraform.lock.hcl
-└── app/                       # reservado para infra da aplicação na próxima etapa
+└── app/                       # IRSA e acesso ao secret do banco (stack da aplicação)
 
 .github/workflows/
 └── infra-database.yml
