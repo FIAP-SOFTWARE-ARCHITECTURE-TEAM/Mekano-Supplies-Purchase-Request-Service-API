@@ -1,8 +1,7 @@
 terraform {
   required_version = ">= 1.10.0"
 
-  # Reservado para a infraestrutura da aplicação (IRSA/deploy) na próxima etapa.
-  # Quando os recursos forem adicionados, configure o backend S3 compartilhado.
+  # Configurado via -backend-config no workflow/local (backend.hcl).
   backend "s3" {}
 
   required_providers {
@@ -14,5 +13,15 @@ terraform {
 }
 
 provider "aws" {
-  region = "us-east-1"
+  region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project     = var.project_name
+      Service     = var.service_name
+      Component   = "app-aws"
+      Environment = var.environment
+      ManagedBy   = "terraform"
+    }
+  }
 }
