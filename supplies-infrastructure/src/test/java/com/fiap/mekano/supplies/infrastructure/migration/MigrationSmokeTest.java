@@ -24,7 +24,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Valida que as migrations V1-V6 aplicam do zero em banco vazio.
+ * Valida que as migrations V1-V11 aplicam do zero em banco vazio.
  *
  * <p>Usa H2 em modo PostgreSQL para nao depender de Docker no CI. A validacao
  * definitiva do dialeto continua sendo feita no PostgreSQL 16 via compose.</p>
@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MigrationSmokeTest {
 
     @Test
-    @DisplayName("aplica V1-V6 do zero, cria as tabelas e semeia o estoque")
+    @DisplayName("aplica V1-V11 do zero, cria as tabelas e semeia o estoque")
     void aplicaMigrationsDoZero() throws Exception {
         String url = "jdbc:h2:mem:migrations_smoke;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE";
 
@@ -45,7 +45,7 @@ class MigrationSmokeTest {
 
         var resultado = flyway.migrate();
 
-        assertThat(resultado.migrationsExecuted).isEqualTo(6);
+        assertThat(resultado.migrationsExecuted).isEqualTo(11);
         assertThat(resultado.success).isTrue();
 
         try (Connection connection = DriverManager.getConnection(url, "sa", "");

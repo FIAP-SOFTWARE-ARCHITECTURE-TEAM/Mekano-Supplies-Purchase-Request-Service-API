@@ -14,6 +14,9 @@ import com.fiap.mekano.supplies.rest.api.exception.ProblemDetail;
 import com.fiap.mekano.supplies.rest.api.mapper.RequisicaoCompraDtoMapper;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import com.fiap.mekano.supplies.rest.api.security.Perfis;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
@@ -44,15 +47,18 @@ public class RequisicaoCompraResource {
 
     private final RequisicaoCompraServicePort service;
     private final RequisicaoCompraDtoMapper mapper;
+    private final SecurityIdentity identity;
 
     @Inject
-    public RequisicaoCompraResource(RequisicaoCompraServicePort service, RequisicaoCompraDtoMapper mapper) {
+    public RequisicaoCompraResource(RequisicaoCompraServicePort service, RequisicaoCompraDtoMapper mapper,
+                                    SecurityIdentity identity) {
         this.service = service;
         this.mapper = mapper;
+        this.identity = identity;
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed({"admin", "financeiro"})
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR, Perfis.SERVICE_OS, Perfis.SERVICE_EXECUTION,
+            Perfis.SERVICE_BILLING, Perfis.SERVICE_REGISTRY, Perfis.SERVICE_SUPPLIES, Perfis.SERVICE_ESTOQUE})
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
@@ -76,8 +82,7 @@ public class RequisicaoCompraResource {
         return Response.created(location).entity(mapper.toResponse(requisicao)).build();
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed({"admin", "financeiro"})
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @POST
     @Path("/{uuid}/enviar")
     @Produces(MediaType.APPLICATION_JSON)
@@ -95,8 +100,30 @@ public class RequisicaoCompraResource {
         return mapper.toResponse(service.enviar(uuid));
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed({"admin", "financeiro"})
+    // RN-060: exclusivo do administrador (o almoxarife cria e acompanha, mas nao aprova).
+    @RolesAllowed(Perfis.ADMINISTRADOR)
+    @POST
+    @Path("/{uuid}/aprovar")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Aprovar requisicao de compra",
+            description = "Leva a requisicao pendente (ABERTA ou ENVIADA) a COMPRA_APROVADA e registra quem e quando.")
+    @APIResponse(responseCode = "200", description = "Requisicao aprovada",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = RequisicaoCompraResponse.class)))
+    @APIResponse(responseCode = "403", description = "Somente o administrador aprova (ERR-072)",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @APIResponse(responseCode = "404", description = "Requisicao nao encontrada",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @APIResponse(responseCode = "409", description = "Requisicao nao esta pendente (ERR-068)",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    public RequisicaoCompraResponse aprovar(@PathParam("uuid") UUID uuid) {
+        return mapper.toResponse(service.aprovar(uuid, identity.getPrincipal().getName()));
+    }
+
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @POST
     @Path("/{uuid}/receber")
     @Produces(MediaType.APPLICATION_JSON)
@@ -114,8 +141,7 @@ public class RequisicaoCompraResource {
         return mapper.toResponse(service.receber(uuid));
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed({"admin", "financeiro"})
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @POST
     @Path("/{uuid}/cancelar")
     @Produces(MediaType.APPLICATION_JSON)
@@ -133,8 +159,7 @@ public class RequisicaoCompraResource {
         return mapper.toResponse(service.cancelar(uuid));
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed({"admin", "financeiro"})
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(summary = "Listar requisicoes de compra",
@@ -157,8 +182,7 @@ public class RequisicaoCompraResource {
         return Response.ok(mapper.toPageResponse(resultado)).build();
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed({"admin", "financeiro"})
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @GET
     @Path("/{uuid}")
     @Produces(MediaType.APPLICATION_JSON)

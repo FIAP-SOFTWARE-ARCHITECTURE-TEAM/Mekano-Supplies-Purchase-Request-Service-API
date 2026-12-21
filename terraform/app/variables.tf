@@ -62,3 +62,45 @@ variable "database_state_key" {
   type        = string
   default     = "services/supplies-service/prod/database/terraform.tfstate"
 }
+
+# -----------------------------------------------------------------------------
+# Mensageria (SQS FIFO próprio + integração SNS/SQS com o OS Service)
+# -----------------------------------------------------------------------------
+variable "sqs_inbound_queue_name" {
+  description = "Nome base da fila SQS FIFO de entrada do Supplies (eventos da OS)."
+  type        = string
+  default     = "supplies-os-events"
+}
+
+variable "sqs_max_receive_count" {
+  description = "Tentativas antes de enviar mensagem para a DLQ."
+  type        = number
+  default     = 5
+}
+
+variable "os_events_sns_topic_name" {
+  description = "Nome base do tópico SNS FIFO publicado pelo serviço de OS."
+  type        = string
+  default     = "os-events"
+}
+
+variable "os_inbound_sqs_queue_name" {
+  description = "Nome base da fila SQS FIFO de entrada do serviço de OS."
+  type        = string
+  default     = "os-inbound"
+}
+
+variable "sns_filter_event_types" {
+  description = "Tipos de evento filtrados na assinatura do tópico SNS os-events.fifo."
+  type        = list(string)
+  default     = ["ReservaPecasSolicitada", "OSFinalizada", "OSCancelada", "OsTransitioned"]
+}
+
+# -----------------------------------------------------------------------------
+# Token de serviço do Registry (A3): segredo lido pelo pod via Secrets Manager
+# -----------------------------------------------------------------------------
+variable "registry_service_secret_arn" {
+  description = "ARN opcional do secret (Secrets Manager) com o segredo de serviço usado em POST /auth/token/servico. Vazio = sem permissão extra."
+  type        = string
+  default     = ""
+}

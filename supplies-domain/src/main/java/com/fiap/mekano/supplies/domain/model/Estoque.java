@@ -65,8 +65,45 @@ public class Estoque {
         return saldoAtual - saldoReservado;
     }
 
+    /**
+     * ADR-014 / RN-038: a solicitacao so abre quando o disponivel fica ESTRITAMENTE abaixo do
+     * minimo; minimo nulo ou zero nunca dispara e disponivel igual ao minimo tambem nao.
+     */
     public boolean abaixoDoMinimo() {
-        return estoqueMinimo != null && disponivel() <= estoqueMinimo;
+        return estoqueMinimo != null && estoqueMinimo > 0 && disponivel() < estoqueMinimo;
+    }
+
+    /**
+     * Parte de uma reserva de {@code quantidade} unidades sem cobertura no disponivel atual
+     * (reserva pendente, RN-011). Deve ser chamada antes de aplicar a reserva.
+     */
+    public long faltanteParaReserva(long quantidade) {
+        long coberto = Math.min(quantidade, Math.max(disponivel(), 0));
+        return Math.max(quantidade - coberto, 0);
+    }
+
+    public Estoque definirMinimo(Long novoMinimo) {
+        if (novoMinimo == null || novoMinimo < 0) {
+            throw new AppException(400, Messages.get("estoque.minimo.invalido"));
+        }
+        return Estoque.builder()
+                .id(id)
+                .pecaUuid(pecaUuid)
+                .saldoAtual(saldoAtual)
+                .saldoReservado(saldoReservado)
+                .estoqueMinimo(novoMinimo)
+                .version(proximaVersao())
+                .createdAt(createdAt)
+                .updatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    private long proximaVersao() {
+        try {
+            return Math.incrementExact(version);
+        } catch (ArithmeticException ex) {
+            throw new AppException(409, Messages.get("estoque.version.limite"));
+        }
     }
 
     public Estoque aplicar(TipoMovimentoEstoque tipo, long quantidade) {

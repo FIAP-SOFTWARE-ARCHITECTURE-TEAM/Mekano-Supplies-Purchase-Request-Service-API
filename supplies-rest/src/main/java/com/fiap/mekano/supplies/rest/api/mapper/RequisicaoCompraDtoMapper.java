@@ -36,6 +36,10 @@ public class RequisicaoCompraDtoMapper {
                 requisicao.getStatus().name(),
                 requisicao.getMotivo().name(),
                 requisicao.getObservacao(),
+                requisicao.getOsUuid(),
+                requisicao.getPecaUuid(),
+                requisicao.getAprovadoPor(),
+                requisicao.getAprovadoEm(),
                 requisicao.getItens().stream().map(this::toItemResponse).toList(),
                 requisicao.getCreatedAt());
     }

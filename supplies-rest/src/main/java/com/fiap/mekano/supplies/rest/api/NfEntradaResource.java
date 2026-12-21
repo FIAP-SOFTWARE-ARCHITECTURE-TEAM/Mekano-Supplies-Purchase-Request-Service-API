@@ -13,6 +13,8 @@ import com.fiap.mekano.supplies.rest.api.exception.ProblemDetail;
 import com.fiap.mekano.supplies.rest.api.mapper.NfEntradaDtoMapper;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import com.fiap.mekano.supplies.rest.api.security.Perfis;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
@@ -51,8 +53,7 @@ public class NfEntradaResource {
         this.mapper = mapper;
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed("admin")
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Registrar nota fiscal de entrada",
@@ -75,8 +76,7 @@ public class NfEntradaResource {
         return Response.created(location).entity(mapper.toResponse(detalhe)).build();
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed("admin")
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @GET
     @Operation(summary = "Listar notas fiscais de entrada",
             description = "Lista NFs com filtros opcionais e paginacao.")
@@ -98,8 +98,7 @@ public class NfEntradaResource {
         return mapper.toPageResponse(service.listar(filtro, page, size));
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed("admin")
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @GET
     @Path("/{uuid}")
     @Operation(summary = "Buscar nota fiscal de entrada por UUID",
@@ -114,8 +113,7 @@ public class NfEntradaResource {
         return mapper.toResponse(service.buscar(uuid));
     }
 
-    // TODO: habilitar quando autenticacao entrar no escopo
-    // @RolesAllowed("admin")
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR})
     @POST
     @Path("/{uuid}/cancelar")
     @Consumes(MediaType.APPLICATION_JSON)

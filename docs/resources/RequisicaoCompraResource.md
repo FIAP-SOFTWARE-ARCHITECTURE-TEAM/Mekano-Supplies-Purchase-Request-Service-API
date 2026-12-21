@@ -11,9 +11,9 @@
 
 Gerencia o pedido de compra de peças/insumos: criação, envio ao fornecedor, recebimento, cancelamento e consulta. É o elo entre a detecção de **estoque mínimo** e a entrada da mercadoria (que depois vira NF em `NfEntradaResource.md`).
 
-A criação pública sempre nasce `ABERTA` com motivo `ESTOQUE_MINIMO`. O motivo `ORDEM_SERVICO` e o status `COMPRA_APROVADA` estão reservados para o fluxo futuro de **Orçamento aprovado sem peça disponível** — por isso o cancelamento de requisições desse motivo é bloqueado.
+A criação pública sempre nasce `ABERTA` com motivo `ESTOQUE_MINIMO`. O motivo `ORDEM_SERVICO` nasce da **reserva sem saldo** (evento `ReservaPecasSolicitada` ou `POST /internal/estoque/movimentos`, RN-011) e guarda `osUuid`; por isso o cancelamento dessas requisições é proibido. A compra só é recebida depois de **aprovada pelo administrador** (RN-060).
 
-> **Autenticação:** `@RolesAllowed({"admin", "financeiro"})` está comentado com `TODO`.
+> **Autenticação (RN-046, RN-060):** JWT EdDSA do Mekano-Serverless (`Authorization: Bearer`). Criar aceita almoxarife, administrador e tokens de serviço; enviar, receber, cancelar e consultar aceitam almoxarife e administrador; **aprovar é somente do administrador** (`403` ERR-072 para os demais). Sem token → `401` (ERR-070).
 
 ---
 
@@ -23,7 +23,8 @@ A criação pública sempre nasce `ABERTA` com motivo `ESTOQUE_MINIMO`. O motivo
 |---|---|---|---|---|
 | `POST` | `/api/v4/requisicoes-compra` | `201` + `Location` | `400`, `404`, `409`, `503` | Cria `ABERTA`, valida peças no Registry, guarda snapshots e cria linha de estoque |
 | `POST` | `/api/v4/requisicoes-compra/{uuid}/enviar` | `200` | `404`, `409` | `ABERTA → ENVIADA` |
-| `POST` | `/api/v4/requisicoes-compra/{uuid}/receber` | `200` | `404`, `409` | `ENVIADA` ou `COMPRA_APROVADA → PRODUTO_RECEBIDO` |
+| `POST` | `/api/v4/requisicoes-compra/{uuid}/aprovar` | `200` | `403`, `404`, `409` | **Somente administrador**: `ABERTA`/`ENVIADA → COMPRA_APROVADA`; grava `aprovadoPor` e `aprovadoEm` |
+| `POST` | `/api/v4/requisicoes-compra/{uuid}/receber` | `200` | `404`, `409` | `COMPRA_APROVADA → PRODUTO_RECEBIDO` (só após a aprovação) |
 | `POST` | `/api/v4/requisicoes-compra/{uuid}/cancelar` | `200` | `404`, `409` | `ABERTA → CANCELADA`; bloqueia motivo `ORDEM_SERVICO` |
 | `GET` | `/api/v4/requisicoes-compra?page=0&size=20&status=ABERTA&motivo=ESTOQUE_MINIMO&pecaUuid=…` | `200` | `400` | Lista paginada |
 | `GET` | `/api/v4/requisicoes-compra/{uuid}` | `200` | `404` | Busca por UUID |
@@ -57,6 +58,10 @@ Filtros: `status` e `motivo` aceitam os nomes dos enums (case-insensitive); valo
 {
   "motivo": "ESTOQUE_MINIMO",
   "observacao": "Reposição de estoque",
+  "osUuid": null,
+  "pecaUuid": "55555555-5555-5555-5555-555555555555",
+  "aprovadoPor": null,
+  "aprovadoEm": null,
   "itens": [
     { "pecaUuid": "55555555-5555-5555-5555-555555555555", "quantidade": 10 }
   ]
@@ -77,6 +82,9 @@ Filtros: `status` e `motivo` aceitam os nomes dos enums (case-insensitive); valo
 | `status` | `String` | `ABERTA`, `ENVIADA`, `COMPRA_APROVADA`, `PRODUTO_RECEBIDO`, `CANCELADA` |
 | `motivo` | `String` | `ESTOQUE_MINIMO` ou `ORDEM_SERVICO` |
 | `observacao` | `String` | Opcional |
+| `osUuid` | `UUID` | OS de origem (somente `ORDEM_SERVICO`; `null` nas demais) |
+| `pecaUuid` | `UUID` | Peça da requisição `ESTOQUE_MINIMO` de peça única (RN-038-4); `null` caso contrário |
+| `aprovadoPor` / `aprovadoEm` | `String` / `LocalDateTime` | Quem e quando aprovou (RN-060); `null` até a aprovação |
 | `itens` | `ItemRequisicaoCompraResponse[]` | Snapshots do catálogo |
 | `createdAt` | `LocalDateTime` | ISO-8601 |
 
@@ -88,6 +96,10 @@ Filtros: `status` e `motivo` aceitam os nomes dos enums (case-insensitive); valo
   "status": "ABERTA",
   "motivo": "ESTOQUE_MINIMO",
   "observacao": "Reposição de estoque",
+  "osUuid": null,
+  "pecaUuid": "55555555-5555-5555-5555-555555555555",
+  "aprovadoPor": null,
+  "aprovadoEm": null,
   "itens": [
     {
       "pecaUuid": "55555555-5555-5555-5555-555555555555",
@@ -115,18 +127,18 @@ Filtros: `status` e `motivo` aceitam os nomes dos enums (case-insensitive); valo
 |---|---|
 | `ABERTA` | Estado inicial de toda criação pública; aguardando envio ao fornecedor |
 | `ENVIADA` | Existe pois o pedido precisa ser enviado e acompanhado (`POST /enviar`) |
-| `COMPRA_APROVADA` | **Reservado para o fluxo de Orçamento/OS**: no monólito, a requisição criada por orçamento aprovado já nascia comprada (`COMPRADA`). Aqui o estado equivalente está preparado e `receber()` já o aceita, mas nenhum endpoint público o produz. |
+| `COMPRA_APROVADA` | Compra aprovada pelo **administrador** (RN-060, `POST /aprovar`), a partir de `ABERTA`/`ENVIADA`; registra `aprovadoPor`/`aprovadoEm`. É o único estado de onde se pode `receber`. |
 | `PRODUTO_RECEBIDO` | Existe pois é o **pré-requisito da NF** (`POST /nf-entrada` exige este status) |
 | `CANCELADA` | Estado terminal da requisição aberta que não será comprada |
 
 Transições:
 
 ```text
-ABERTA ──enviar──► ENVIADA ──receber──► PRODUTO_RECEBIDO
-   │
-   └──cancelar──► CANCELADA
-
-COMPRA_APROVADA ──receber──► PRODUTO_RECEBIDO   (reservado para Orçamento/OS)
+ABERTA ──enviar──► ENVIADA
+  │                  │
+  ├──────aprovar─────┴──► COMPRA_APROVADA ──receber──► PRODUTO_RECEBIDO
+  │
+  └──cancelar──► CANCELADA   (só de ABERTA; nunca ORDEM_SERVICO)
 ```
 
 ### `MotivoRequisicao`
@@ -134,7 +146,7 @@ COMPRA_APROVADA ──receber──► PRODUTO_RECEBIDO   (reservado para Orçam
 | Valor | Por que existe / quem vai usar |
 |---|---|
 | `ESTOQUE_MINIMO` | Existe para a reposição: no monólito, `EstoqueMinimoObserver` cria a requisição quando o saldo atinge o mínimo. É o único motivo aceito na criação pública. |
-| `ORDEM_SERVICO` | Existe pois, quando um **Orçamento é aprovado e não há peça disponível**, o serviço de OS/Orçamento precisará gerar uma compra vinculada àquela OS. Criar uma requisição pública com esse motivo é inválido (`400`), e `cancelar()` bloqueia `409` para não desvincular uma OS ativa — comportamento idêntico ao RF14 do monólito. |
+| `ORDEM_SERVICO` | Nasce da **reserva sem saldo** de uma OS (RN-011): evento `ReservaPecasSolicitada` ou `RESERVA` em `POST /internal/estoque/movimentos`; guarda `osUuid` e o faltante. Criar uma requisição pública com esse motivo é inválido (`400`) e `cancelar()` bloqueia `409` para não desvincular a OS. |
 
 ### Outros models
 
@@ -190,6 +202,11 @@ sequenceDiagram
 | UUID inexistente | `404` |
 | Transição de status inválida | `409` |
 | Cancelar requisição `ORDEM_SERVICO` | `409` |
+| Segunda requisição `ESTOQUE_MINIMO` pendente (`ABERTA`/`ENVIADA`) para a mesma peça (índice único parcial `ux_requisicoes_minimo_pendente`, V12) | `409` (ERR-069) |
+| Aprovar sem ser administrador | `403` (ERR-072) |
+| Aprovar requisição que não está pendente | `409` |
+| Receber sem aprovação prévia | `409` |
+| Mais de 100 itens (RN-045) | `400` |
 | Filtro `status`/`motivo` inválido | `400` |
 
 Erros seguem RFC 7807 (`application/problem+json`). Paginação normaliza `page<0 → 0`, `size<=0 → 20`, `size>100 → 100`.
@@ -204,17 +221,18 @@ Erros seguem RFC 7807 (`application/problem+json`). Paginação normaliza `page<
 |---|---|---|---|
 | Almoxarife / Alerta | Repor estoque mínimo | `POST /requisicoes-compra` | motive `ESTOQUE_MINIMO` (ou omitir) |
 | Compras | Enviar pedido | `POST /requisicoes-compra/{uuid}/enviar` | `ABERTA → ENVIADA` |
-| Recebimento / Financeiro | Confirmar chegada | `POST /requisicoes-compra/{uuid}/receber` | Habilita a NF |
+| Recebimento | Confirmar chegada | `POST /requisicoes-compra/{uuid}/receber` | Só após aprovada; habilita a NF |
 | Financeiro | Cancelar pedido aberto | `POST /requisicoes-compra/{uuid}/cancelar` | Falha com `409` se `motivo=ORDEM_SERVICO` |
 | **Orçamento** | Checar se a peça já está sendo comprada | `GET /requisicoes-compra?pecaUuid=…&status=…` | Somente leitura; disponível hoje |
-| **Orçamento (futuro)** | Criar compra vinculada à OS aprovada | (operação interna ainda não exposta) | Deve gravar `motivo=ORDEM_SERVICO` e, quando aprovada, `COMPRA_APROVADA` |
+| **Ordem de Serviço** | Reservar peças da OS | evento `ReservaPecasSolicitada` (sem chamada REST) | O faltante abre requisição `ORDEM_SERVICO` com `osUuid` |
+| Administrador | Aprovar a compra | `POST /requisicoes-compra/{uuid}/aprovar` | `ABERTA`/`ENVIADA → COMPRA_APROVADA` |
 | **Ordem de Serviço** | Saber se a reposição chegou antes de reservar/consumir | `GET /requisicoes-compra/{uuid}` → conferir `PRODUTO_RECEBIDO` | Depois, use `EstoqueResource.md` |
 
 Fluxo ponta a ponta esperado:
 
 ```text
 Orçamento aprovado sem estoque
-  → (futuro) requisição ORDEM_SERVICO / COMPRA_APROVADA
+  → requisição ORDEM_SERVICO (faltante da reserva) → aprovar (administrador) → receber → NF
   → POST /requisicoes-compra/{uuid}/receber  → PRODUTO_RECEBIDO
   → POST /nf-entrada                        → CREDITO em estoque
   → POST /internal/estoque/movimentos        → RESERVA (OS) → CONSUMO (execução)

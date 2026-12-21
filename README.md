@@ -240,7 +240,7 @@ Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
 | GET | `/api/v4/requisicoes-compra` | Lista com filtros (`status`, `motivo`, `pecaUuid`) e paginação |
 | GET | `/api/v4/requisicoes-compra/{uuid}` | Busca por UUID |
 | POST | `/api/v4/requisicoes-compra/{uuid}/enviar` | `ABERTA → ENVIADA` |
-| POST | `/api/v4/requisicoes-compra/{uuid}/receber` | `ENVIADA`/`COMPRA_APROVADA → PRODUTO_RECEBIDO` |
+| POST | `/api/v4/requisicoes-compra/{uuid}/receber` | `COMPRA_APROVADA → PRODUTO_RECEBIDO` (RN-044) |
 | POST | `/api/v4/requisicoes-compra/{uuid}/cancelar` | `ABERTA → CANCELADA` |
 | POST | `/api/v4/nf-entrada` | Registra NF `ATIVA` + credita estoque |
 | GET | `/api/v4/nf-entrada` | Lista com filtros |
@@ -255,6 +255,48 @@ Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
 | GET | `/api/v4/internal/estoque/{pecaUuid}` | Consulta saldo |
 | GET | `/api/v4/internal/estoque/abaixo-minimo` | Lista peças abaixo do mínimo |
 
+## 9.3 Gestão do estoque (almoxarife)
+
+| Método | Endpoint | Perfis | Descrição |
+|---|---|---|---|
+| PUT | `/api/v4/estoque/{pecaUuid}/minimo` | `almoxarife`, `administrador` | Define o estoque mínimo e reavalia na hora (RN-038) |
+| POST | `/api/v4/estoque/{pecaUuid}/baixas` | **só** `almoxarife` | Baixa manual: `DEBITO` com origem `AJUSTE` (RN-037) |
+| POST | `/api/v4/requisicoes-compra/{uuid}/aprovar` | **só** `administrador` | `ABERTA`/`ENVIADA → COMPRA_APROVADA`, registra quem e quando (RN-060) |
+
+---
+
+## 9.4 Saga coreografada (RN-049)
+
+O Supplies participa da saga da OS por **eventos**, sem chamada síncrona entre os serviços. Cada serviço
+reage aos eventos dos outros e publica os seus; não há orquestrador.
+
+| Entrada (fila `supplies-os-events.fifo`, nome proposto) | Efeito no Supplies |
+|---|---|
+| `ReservaPecasSolicitada` | Valida as peças no Registry; se alguma estiver inexistente/inativa, publica `ReservaPecasRecusada` e **não reserva nada**. Senão reserva tudo (RN-010) e abre requisição `ORDEM_SERVICO` pelo faltante (RN-011) |
+| `OSFinalizada` | Converte o reservado da OS em `CONSUMO` (RN-036) |
+| `OSCancelada` | Libera o reservado e devolve o já consumido (RN-036, RN-004) |
+| `OsTransitioned` (`FINALIZADA → EM_EXECUCAO`) | Compensação: devolve o consumo e reserva de novo (RN-014) |
+
+| Saída (outbox, `os-inbound.fifo`) | Quando |
+|---|---|
+| `ReservaPecasRecusada` | Reserva recusada por peça inexistente ou inativa (RN-043) |
+
+Regras de operação:
+
+- **Idempotência:** cada evento é registrado em `processed_events` (por `eventId`) na **mesma transação** da
+  mudança de estoque; repetição vira `DUPLICADO` e não altera nada (RN-047).
+- **Outbox transacional:** a saída é gravada em `outbox_events` e enviada por um job (`OutboxRelayJob`) com
+  `MessageGroupId = osUuid` e `MessageDeduplicationId = eventId`; 10 falhas marcam `FAILED`.
+- **Mensagem inválida** (JSON ilegível, `eventId`/`osUuid` ausentes) vai **direto à DLQ**; falha de
+  processamento deixa a mensagem na fila e a *redrive policy* a leva à DLQ após `max-receive-count`
+  tentativas, contando a métrica `supplies.events.falha.definitiva` (RN-047, RN-048).
+- Consumidor e relay vêm **desligados** (`SUPPLIES_SQS_CONSUMER_ENABLED`, `SUPPLIES_OUTBOX_RELAY_ENABLED`);
+  filas por `SUPPLIES_INBOUND_QUEUE_URL`, `SUPPLIES_INBOUND_DLQ_URL` e `OS_INBOUND_QUEUE_URL`.
+- **Fora deste repositório:** as filas, a DLQ, a *redrive policy* e as permissões IAM (Terraform) e a publicação
+  dos eventos pela OS, Billing e Execution.
+
+---
+
 Contratos completos em [`docs/04-contratos-api.md`](docs/04-contratos-api.md).
 Guias por resource: [`EstoqueResource`](docs/resources/EstoqueResource.md),
 [`NfEntradaResource`](docs/resources/NfEntradaResource.md) e
@@ -262,23 +304,28 @@ Guias por resource: [`EstoqueResource`](docs/resources/EstoqueResource.md),
 
 ---
 
-## 10. Roles (futuras, comentadas)
+## 10. Perfis e autenticação (RN-046)
 
-A autenticação está **fora do escopo** desta fase. Os endpoints possuem `@RolesAllowed` comentado com `TODO`:
+O serviço só **valida** o JWT EdDSA emitido pelo Mekano-Serverless (`iss` e `aud` = `mekano-api`, claims `sub` e `groups`). A chave **pública** vem do ambiente (`JWT_PUBLIC_KEY_LOCATION`, padrão `/deployments/certs/publicKey.pem`); nenhuma chave é versionada. Todo endpoint exige perfil explícito.
 
-| Endpoint | Roles propostas |
+| Endpoint | Perfis |
 |---|---|
-| Requisições de compra | `admin`, `financeiro` |
-| NF de entrada | `admin` |
-| Estoque interno | `service:estoque` |
+| Requisições de compra (criar, listar, enviar, receber, cancelar) | `almoxarife`, `administrador` (criar também aceita `service:*`) |
+| `POST /requisicoes-compra/{uuid}/aprovar` | **só** `administrador` (RN-060) |
+| NF de entrada | `almoxarife`, `administrador` |
+| `PUT /estoque/{peca}/minimo` | `almoxarife`, `administrador` |
+| `POST /estoque/{peca}/baixas` e `POST /internal/estoque/movimentos` | **só** `almoxarife` (RN-037) |
+| `GET /internal/estoque/**` | `almoxarife`, `administrador`, `service:*` |
 
-Detalhes em [`docs/07-decisoes-e-riscos.md`](docs/07-decisoes-e-riscos.md).
+Sem token ou token inválido: 401 (ERR-070). Perfil sem permissão: 403 (ERR-071; ERR-072 na aprovação; ERR-073 na baixa).
 
 ---
 
 ## 11. Testes e Postman
 
-- Testes unitarios, de integracao, REST, contrato e concorrencia.
+- Testes unitarios, de integracao, REST (com JWT EdDSA gerado em tempo de teste), contrato e concorrencia. Cobertura medida com JaCoCo (`./mvnw verify`).
+- **Gate de cobertura:** `jacoco:check` no `verify` falha o build se a cobertura de linhas de qualquer modulo ficar abaixo de 80% (`jacoco.line.minimum` no `pom.xml`). Evidencia do ultimo `./mvnw verify` (cobertura de linhas, `@QuarkusTest` incluidos): domain 83,4% (347/416), application 94,7% (466/492), infrastructure 92,5% (620/670), rest 90,1% (245/272). Testes: 39 + 78 + 66 + 50 = 233, todos verdes.
+- Testes `@QuarkusTest` usam porta HTTP aleatoria (`quarkus.http.test-port=0`), sem conflito com o Registry local em 8081.
 - **Sprint 5 (atual):**
   - dominio: `RequisicaoCompraTest`, `NfEntradaTest`, `ItemRequisicaoCompraTest`, `EstoqueTest`, `MovimentoEstoqueTest`;
   - application: `RequisicaoCompraServiceTest`, `NfEntradaServiceTest`, `EstoqueServiceTest`;

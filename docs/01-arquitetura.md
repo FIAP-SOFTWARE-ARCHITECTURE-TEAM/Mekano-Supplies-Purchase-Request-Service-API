@@ -118,7 +118,7 @@ Registry ──nenhuma chamada──► Supplies
 ```
 
 - Comunicação síncrona REST/JSON.
-- Sem broker, sem eventos, sem saga.
+- Além do REST síncrono para o catálogo, o Supplies participa da **saga coreografada** da OS por eventos SQS (consumidor idempotente + outbox transacional), sem broker próprio nem orquestrador; ver README §9.4 e RN-049.
 - Sem acesso ao banco do Registry.
 - Timeout configurável no cliente.
 - Retry apenas em chamadas idempotentes (GET/batch).

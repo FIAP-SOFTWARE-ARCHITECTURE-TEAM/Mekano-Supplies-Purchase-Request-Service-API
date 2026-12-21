@@ -5,8 +5,9 @@
 **Registry:** `http://localhost:8081/api/v4`
 
 > **Status:** todos os endpoints descritos neste documento estão implementados:
-> requisição de compra, ciclo de vida, NF de entrada e API interna de estoque.
-> Detalhes complementares em [`resources/`](resources/).
+> requisição de compra (com aprovação), NF de entrada, estoque (mínimo, baixa manual e API interna) e
+> consumo/publicação de eventos da OS. Detalhes complementares em [`resources/`](resources/).
+> Fonte normativa: `API_CONTRACTS.md` §5 do módulo Mekano.
 
 ---
 
@@ -19,7 +20,51 @@
   - query `page` (default `0`) e `size` (default `20`, máximo `100`);
   - response com `content`, `page`, `size`, `totalElements`, `totalPages`.
 - Erros no padrão **RFC 7807** (`application/problem+json`).
-- `@RolesAllowed` comentado com `TODO` em todos os endpoints.
+
+### 1.1 Autenticação e perfis (RN-046, RN-060)
+
+Todo endpoint JAX-RS exige perfil explícito (`quarkus.security.jaxrs.deny-unannotated-endpoints=true`);
+somente `/q/health/**` fica aberto às sondas. O Supplies **só valida** o JWT **EdDSA** emitido pela função de
+login do Mekano-Serverless (`iss`/`aud` = `mekano-api`, claim `groups`); a chave pública vem de
+`JWT_PUBLIC_KEY_LOCATION`. Envie `Authorization: Bearer <jwt>`.
+
+| Perfil (`groups`) | Quem usa |
+|---|---|
+| `almoxarife` | Equipe do almoxarifado |
+| `administrador` | Herda o almoxarife, **exceto** na baixa manual (RN-037) e na movimentação interna `POST /internal/estoque/movimentos`; é o único que **aprova** compra (RN-060) |
+| `service:os`, `service:execution`, `service:billing`, `service:registry`, `service:supplies-purchase`, `service:estoque` | Tokens de serviço (`POST /auth/token/servico`) |
+
+| Situação | Resposta |
+|---|---|
+| Token ausente, inválido ou expirado | `401` (ERR-070) |
+| Perfil sem permissão no endpoint | `403` (ERR-071) |
+| Aprovar sem ser administrador | `403` (ERR-072) |
+| Baixa manual / movimentação interna sem ser almoxarife | `403` (ERR-073) |
+
+Matriz de perfis por endpoint:
+
+| Endpoint | Perfis |
+|---|---|
+| `POST /requisicoes-compra` | almoxarife, administrador e os serviços listados acima |
+| `GET /requisicoes-compra`, `GET /requisicoes-compra/{uuid}`, `/enviar`, `/receber`, `/cancelar` | almoxarife, administrador |
+| `POST /requisicoes-compra/{uuid}/aprovar` | **somente administrador** |
+| `POST /nf-entrada`, `GET /nf-entrada`, `GET /nf-entrada/{uuid}`, `POST /nf-entrada/{uuid}/cancelar` | almoxarife, administrador |
+| `PUT /estoque/{pecaUuid}/minimo` | almoxarife, administrador |
+| `POST /estoque/{pecaUuid}/baixas` | **somente almoxarife** |
+| `POST /internal/estoque/movimentos` | **somente almoxarife** (uso operacional, CR-007) |
+| `GET /internal/estoque/{pecaUuid}`, `GET /internal/estoque/abaixo-minimo` | almoxarife, administrador e serviços |
+
+### 1.2 Token de serviço usado pelo Supplies (chamadas ao Registry)
+
+Ao chamar o Registry (`POST /internal/pecas/batch`) o Supplies envia `Authorization: Bearer <token de serviço>`:
+
+1. `POST {AUTH_URL}/auth/token/servico` com `{"identificador": "supplies-purchase", "segredo": "<segredo>"}`;
+2. resposta `200` `{"access_token", "token_type": "Bearer", "expires_in": 900}`;
+3. o token fica em cache até o `exp` (900 s, com folga de 30 s) e é renovado sozinho.
+
+Configuração (nunca versionar o segredo; vem do Secrets Manager `mekano/<env>/auth/servico/supplies-purchase`
+injetado por variável): `AUTH_URL`, `SUPPLIES_SERVICE_ID` (default `supplies-purchase`) e
+`SUPPLIES_SERVICE_SECRET`. Sem segredo configurado (dev/stub) o cabeçalho não é enviado.
 
 ---
 
@@ -29,6 +74,7 @@
 
 ```http
 POST /api/v4/requisicoes-compra
+Authorization: Bearer <jwt>
 Content-Type: application/json
 
 {
@@ -40,7 +86,7 @@ Content-Type: application/json
 }
 ```
 
-Resposta `201`:
+Resposta `201` (`RequisicaoCompraResponse`):
 
 ```json
 {
@@ -48,6 +94,10 @@ Resposta `201`:
   "status": "ABERTA",
   "motivo": "ESTOQUE_MINIMO",
   "observacao": "Reposição de estoque",
+  "osUuid": null,
+  "pecaUuid": "55555555-5555-5555-5555-555555555555",
+  "aprovadoPor": null,
+  "aprovadoEm": null,
   "itens": [
     {
       "pecaUuid": "55555555-5555-5555-5555-555555555555",
@@ -63,18 +113,13 @@ Resposta `201`:
 
 Regras:
 
-- Pelo menos 1 item.
-- Sem peça duplicada.
-- Quantidade > 0.
-- `motivo` público: somente `ESTOQUE_MINIMO` (aceito por compatibilidade; valores
-  diferentes retornam `400`).
-- O mapper não propaga `motivo`: o domínio sempre grava `ESTOQUE_MINIMO`.
-- `ORDEM_SERVICO` reservado para criação interna futura (ainda sem endpoint público).
-- Peças validadas via Registry:
-  - não encontrada → `404`;
-  - inativa → `409`.
+- De 1 a **100 itens** (RN-045; mais que isso → `400`), sem peça duplicada, quantidade > 0.
+- `motivo` público: somente `ESTOQUE_MINIMO`; outros valores → `400`.
+  `ORDEM_SERVICO` nasce **só** da reserva sem saldo (evento da OS ou `POST /internal/estoque/movimentos`).
+- Com uma única peça, `pecaUuid` é gravado. **Uma requisição `ESTOQUE_MINIMO` pendente (`ABERTA` ou `ENVIADA`) por peça**
+  (RN-038-4, índice único parcial V12): a segunda → **`409` ERR-069**.
+- Peça validada no Registry: inexistente/inativa → `404`/`409`; Registry fora → `503`.
 - Snapshots de código, descrição e valor são gravados.
-- Linha de estoque criada com saldo 0 se não existir.
 
 ### 2.2 Listar
 
@@ -90,38 +135,21 @@ GET /api/v4/requisicoes-compra/{uuid}
 
 ### 2.4 Enviar
 
-```http
-POST /api/v4/requisicoes-compra/{uuid}/enviar
-```
+`POST /api/v4/requisicoes-compra/{uuid}/enviar` — `ABERTA → ENVIADA`; transição inválida → `409`.
 
-- `ABERTA → ENVIADA`.
-- Transição inválida → `409`.
+### 2.5 Aprovar (RN-060)
 
-### 2.5 Receber
+`POST /api/v4/requisicoes-compra/{uuid}/aprovar` — **somente administrador** (`403` ERR-072 para os demais).
+`ABERTA`/`ENVIADA → COMPRA_APROVADA`; grava `aprovadoPor` e `aprovadoEm`; fora de `ABERTA`/`ENVIADA` → `409`.
 
-```http
-POST /api/v4/requisicoes-compra/{uuid}/receber
-```
+### 2.6 Receber
 
-- `ENVIADA` ou `COMPRA_APROVADA → PRODUTO_RECEBIDO`.
-- Transição inválida → `409`.
+`POST /api/v4/requisicoes-compra/{uuid}/receber` — **só após a aprovação**: `COMPRA_APROVADA → PRODUTO_RECEBIDO`; senão `409`.
 
-### 2.6 Cancelar
+### 2.7 Cancelar
 
-```http
-POST /api/v4/requisicoes-compra/{uuid}/cancelar
-```
-
-- `ABERTA → CANCELADA`.
-- `motivo=ORDEM_SERVICO` → `409`.
-- Demais status → `409`.
-
-### 2.7 Roles comentadas
-
-```java
-// TODO: habilitar quando autenticação entrar no escopo
-// @RolesAllowed({"admin", "financeiro"})
-```
+`POST /api/v4/requisicoes-compra/{uuid}/cancelar` — somente `ABERTA → CANCELADA` (demais status → `409`);
+requisição `ORDEM_SERVICO` não pode ser cancelada (`409`).
 
 ---
 
@@ -131,16 +159,20 @@ POST /api/v4/requisicoes-compra/{uuid}/cancelar
 
 ```http
 POST /api/v4/nf-entrada
+Authorization: Bearer <jwt>
 Content-Type: application/json
 
 {
   "requisicaoUuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   "chaveAcesso": "12345678901234567890123456789012345678901234",
-  "valorTotal": 459.00
+  "valorTotal": 459.00,
+  "fornecedorNome": "Auto Peças Ltda"
 }
 ```
 
-Resposta `201`:
+- `fornecedorNome` é **obrigatório** (RN-041, máximo 150 caracteres); a nota **não guarda CNPJ** do fornecedor (ADR-016).
+
+Resposta `201` (`NfEntradaResponse`):
 
 ```json
 {
@@ -148,6 +180,7 @@ Resposta `201`:
   "requisicaoUuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   "chaveAcesso": "12345678901234567890123456789012345678901234",
   "valorTotal": 459.00,
+  "fornecedorNome": "Auto Peças Ltda",
   "status": "ATIVA",
   "motivoCancelamento": null,
   "dataCancelamento": null,
@@ -178,16 +211,12 @@ Resposta `201`:
 
 Regras:
 
-- Requisição precisa estar `PRODUTO_RECEBIDO` → senão `409`.
+- Requisição precisa estar **recebida** (`PRODUTO_RECEBIDO`) → senão `409`.
 - Chave com 44 dígitos e única → senão `400`/`409`.
-- Valor > 0 → senão `400`.
-- Itens da NF = itens da requisição.
-- **Transação local**:
-  - salva NF `ATIVA`;
-  - credita estoque;
-  - grava movimentos.
-- Falha → rollback total.
-- **Sem** flag `estoque_creditado` e **sem** endpoint de reprocessamento.
+- Valor > 0 e `fornecedorNome` informado → senão `400`; total diferente da soma dos itens → `400` (RN-041).
+- **Uma NF `ATIVA` por requisição** (RN-040): outra NF ativa → **`409`** (índice único parcial V12, vale sob concorrência);
+  só depois de cancelar a anterior.
+- **Transação local**: salva a NF `ATIVA`, credita o estoque e grava os movimentos; falha → rollback total.
 
 ### 3.2 Listar
 
@@ -195,19 +224,11 @@ Regras:
 GET /api/v4/nf-entrada?page=0&size=20&status=ATIVA&requisicaoUuid=...&chaveAcesso=...
 ```
 
-Resposta `200` com `content`, `page`, `size`, `totalElements` e `totalPages`.
-Filtro `status` inválido (diferente de `ATIVA`/`CANCELADA`) retorna `400`.
-
-> Na listagem, `itens` e `estoque` vêm vazios. Para obter itens e movimentos,
-> use `GET /api/v4/nf-entrada/{uuid}`.
+Na listagem `itens` e `estoque` vêm vazios (use o `GET` por UUID). `status` inválido → `400`.
 
 ### 3.3 Buscar por UUID
 
-```http
-GET /api/v4/nf-entrada/{uuid}
-```
-
-Retorna NF, itens da requisição e movimentos de estoque gerados.
+`GET /api/v4/nf-entrada/{uuid}` — NF, itens da requisição e movimentos gerados.
 
 ### 3.4 Cancelar
 
@@ -215,40 +236,42 @@ Retorna NF, itens da requisição e movimentos de estoque gerados.
 POST /api/v4/nf-entrada/{uuid}/cancelar
 Content-Type: application/json
 
-{
-  "motivo": "Nota emitida em duplicidade"
-}
+{ "motivo": "Nota emitida em duplicidade" }
 ```
 
-Respostas: `200` com a NF cancelada e os movimentos de estorno; `400` para
-motivo inválido ou corpo ausente; `404` para UUID inexistente; `409` para NF já
-cancelada ou saldo insuficiente.
-
-> Embora o resource aceite corpo nulo, `NfEntrada.cancelar()` exige motivo não
-> em branco. Na prática, envie `{ "motivo": "..." }` (máximo 255 caracteres).
-
-Regras:
-
-- Somente NF `ATIVA` → senão `409`.
-- **Transação local**:
-  - debita estoque de cada item;
-  - grava movimentos de estorno;
-  - marca `CANCELADA`.
-- Saldo insuficiente → `409` + rollback; NF permanece `ATIVA`.
-- Chave de idempotência do estorno: `nf:<uuid>:<pecaUuid>:ESTORNO`.
-
-### 3.5 Roles comentadas
-
-```java
-// TODO: habilitar quando autenticação entrar no escopo
-// @RolesAllowed("admin")
-```
+`200` com a NF cancelada e os estornos; `400` motivo inválido (máx. 255); `404`; `409` NF já cancelada ou saldo
+insuficiente (rollback; NF permanece `ATIVA`). Idempotência do estorno: `nf:<uuid>:<pecaUuid>:ESTORNO`.
 
 ---
 
-## 4. API interna de estoque
+## 4. Estoque
 
-### 4.1 Movimentar
+### 4.1 Definir estoque mínimo (RN-038)
+
+```http
+PUT /api/v4/estoque/{pecaUuid}/minimo
+Content-Type: application/json
+
+{ "estoqueMinimo": 5 }
+```
+
+`200` com o `EstoqueResponse`. Valor negativo → `400` (ERR-012); peça inexistente/inativa → `404` (ERR-033).
+Reavalia na hora: se `disponivel < mínimo` (e mínimo > 0) e **não há** requisição `ESTOQUE_MINIMO` pendente para a
+peça, abre uma; havendo, não abre outra e responde `200` normalmente.
+
+### 4.2 Baixa manual (RN-037)
+
+```http
+POST /api/v4/estoque/{pecaUuid}/baixas
+Content-Type: application/json
+
+{ "quantidade": 2, "motivo": "Peça danificada" }
+```
+
+`201` com o movimento `DEBITO` de origem `AJUSTE`; `400` quantidade/motivo inválidos (ERR-013); `404`; **`409` sem saldo**
+(ERR-062); **`403` para qualquer perfil que não seja almoxarife** (ERR-073, o administrador não herda).
+
+### 4.3 Movimentar (API interna)
 
 ```http
 POST /api/v4/internal/estoque/movimentos
@@ -256,99 +279,52 @@ Content-Type: application/json
 
 {
   "pecaUuid": "55555555-5555-5555-5555-555555555555",
-  "tipo": "CREDITO",
+  "tipo": "RESERVA",
   "quantidade": 10,
-  "idempotencyKey": "nf:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb:55555555-5555-5555-5555-555555555555:CREDITO",
-  "origem": "NF_ENTRADA",
-  "referenciaUuid": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  "origem": "EXTERNO",
+  "referenciaUuid": "77777777-7777-7777-7777-777777777777",
+  "idempotencyKey": "os:77777777-7777-7777-7777-777777777777:reserva:55555555-5555-5555-5555-555555555555"
 }
 ```
 
-Resposta `201` para um movimento aplicado; `200` quando a chave idempotente já
-foi usada pela mesma operação:
+Resposta `201` (aplicado) ou `200` (chave repetida, `idempotente: true`):
 
 ```json
 {
   "uuid": "cccccccc-cccc-cccc-cccc-cccccccccccc",
   "pecaUuid": "55555555-5555-5555-5555-555555555555",
-  "tipo": "CREDITO",
+  "tipo": "RESERVA",
   "quantidade": 10,
-  "saldoAtualApos": 20,
-  "saldoReservadoApos": 0,
-  "origem": "NF_ENTRADA",
-  "referenciaUuid": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-  "idempotencyKey": "nf:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb:55555555-5555-5555-5555-555555555555:CREDITO",
+  "saldoAtualApos": 3,
+  "saldoReservadoApos": 10,
+  "origem": "EXTERNO",
+  "referenciaUuid": "77777777-7777-7777-7777-777777777777",
+  "idempotencyKey": "os:77777777-7777-7777-7777-777777777777:reserva:55555555-5555-5555-5555-555555555555",
   "createdAt": "2026-11-27T10:00:00",
-  "idempotente": false
+  "idempotente": false,
+  "reservaPendente": true,
+  "quantidadeFaltante": 7
 }
 ```
 
 Regras:
 
-- Mesma `idempotencyKey` → `200` com `idempotente=true`, sem alterar saldo.
-- `DEBITO`/`CONSUMO` sem `saldoAtual` suficiente → `409`.
-- `LIBERACAO`/`CONSUMO` sem `saldoReservado` suficiente → `409`.
-- `RESERVA` não valida `disponivel` e pode deixá-lo negativo; consulte
-  `GET /internal/estoque/{pecaUuid}` antes de reservar.
-- `@RolesAllowed("service:estoque")` comentado.
-- Convenção de integração para OS/Orçamento em
-  [`resources/EstoqueResource.md`](resources/EstoqueResource.md).
+- Uso **operacional do almoxarife** (CR-007); a OS reserva por **evento**, não por este endpoint.
+- Mesma `idempotencyKey` → `200`, sem alterar saldo; chave reutilizada com outra operação → `409`.
+- `DEBITO`/`CONSUMO` sem saldo e `LIBERACAO`/`CONSUMO` sem reservado suficiente → `409`.
+- **`RESERVA` sem saldo é aceita** (sem `409`): a resposta traz `reservaPendente: true` e `quantidadeFaltante` (parte sem
+  cobertura) e o serviço **abre uma requisição `ORDEM_SERVICO`** (RN-011, RN-044) com o faltante e o `referenciaUuid`
+  como OS. Nesse caso `referenciaUuid` é obrigatório (`400` se ausente). Reserva repetida (`200`) não abre outra.
+- Peça inexistente ou inativa → `404` (RN-043).
 
-### 4.2 Consultar saldo
+### 4.4 Consultar saldo
 
-```http
-GET /api/v4/internal/estoque/{pecaUuid}
-```
+`GET /api/v4/internal/estoque/{pecaUuid}` — `200` com `EstoqueResponse` (`saldoAtual`, `saldoReservado`, `disponivel`,
+`estoqueMinimo`, `version`, carimbos). Peça inexistente/inativa → `404`.
 
-Resposta `200`:
+### 4.5 Abaixo do mínimo
 
-```json
-{
-  "uuid": "dddddddd-dddd-dddd-dddd-dddddddddddd",
-  "pecaUuid": "55555555-5555-5555-5555-555555555555",
-  "saldoAtual": 20,
-  "saldoReservado": 0,
-  "disponivel": 20,
-  "estoqueMinimo": 2,
-  "version": 1,
-  "createdAt": "2026-11-27T10:00:00",
-  "updatedAt": "2026-11-27T10:05:00"
-}
-```
-
-- Cria a linha com zeros se não existir; não cria movimento.
-
-### 4.3 Abaixo do mínimo
-
-```http
-GET /api/v4/internal/estoque/abaixo-minimo
-```
-
-Resposta `200`:
-
-```json
-{
-  "content": [
-    {
-      "uuid": "dddddddd-dddd-dddd-dddd-dddddddddddd",
-      "pecaUuid": "55555555-5555-5555-5555-555555555555",
-      "saldoAtual": 1,
-      "saldoReservado": 0,
-      "disponivel": 1,
-      "estoqueMinimo": 2,
-      "version": 4,
-      "createdAt": "2026-11-27T10:00:00",
-      "updatedAt": "2026-11-27T10:05:00"
-    }
-  ],
-  "page": 0,
-  "size": 20,
-  "totalElements": 1,
-  "totalPages": 1
-}
-```
-
-Regra: `estoque_minimo IS NOT NULL AND disponivel <= estoque_minimo`.
+`GET /api/v4/internal/estoque/abaixo-minimo?page=0&size=20` — página de `EstoqueResponse`.
 
 ---
 
@@ -356,85 +332,74 @@ Regra: `estoque_minimo IS NOT NULL AND disponivel <= estoque_minimo`.
 
 ### 5.1 Batch de peças
 
-O Supplies consome:
-
 ```http
 POST http://localhost:8081/api/v4/internal/pecas/batch
+Authorization: Bearer <token de serviço supplies-purchase>
 Content-Type: application/json
 
-{
-  "pecaUuids": ["55555555-...", "66666666-..."]
-}
+{ "pecaUuids": ["55555555-...", "66666666-..."] }
 ```
 
-Resposta:
-
-```json
-{
-  "pecas": [
-    {
-      "uuid": "55555555-...",
-      "codigo": "PEA-001",
-      "descricao": "Filtro de Óleo",
-      "valorUnitario": 45.90,
-      "isActive": true
-    }
-  ],
-  "naoEncontradas": []
-}
-```
-
-Uso:
-
-- validar peças na criação da requisição;
-- obter snapshots de código, descrição e valor;
-- decidir bloqueio de peças inativas.
+Resposta: `{ "pecas": [{ "uuid", "codigo", "descricao", "valorUnitario", "isActive" }], "naoEncontradas": [] }`.
+O Supplies consulta em lotes de até 100 UUIDs.
 
 ### 5.2 Falhas do Registry
 
 | Situação | Comportamento |
 |---|---|
-| Registry indisponível | `503` na criação da requisição |
+| Registry ou login de serviço indisponível, timeout ou resposta inválida | `503` |
 | Peça não encontrada | `404` |
-| Peça inativa | `409` |
-| Timeout | `503` |
+| Peça inativa | `409` (criação de requisição) / `404` (estoque) |
 
-> A NF **não** depende do Registry para creditar/estornar estoque. O estoque é local.
+> A NF **não** depende do Registry para creditar/estornar estoque.
 
 ---
 
-## 6. Máquina de estados da requisição
+## 6. Eventos da OS (Saga coreografada, RN-049)
+
+| Evento consumido (fila `supplies-os-events.fifo`) | Efeito |
+|---|---|
+| `ReservaPecasSolicitada` | Reserva as peças; faltante abre requisição `ORDEM_SERVICO`; peça inexistente/inativa → publica `ReservaPecasRecusada` |
+| `OSFinalizada` | Consome o reservado (`CONSUMO`) |
+| `OSCancelada` | Libera o reservado e devolve o consumido |
+| `OsTransitioned` (`FINALIZADA → EM_EXECUCAO`) | Desfaz a baixa (compensação, RN-014) |
+
+Idempotência por `eventId` em `processed_events`, na mesma transação do estoque. Publicação em `os-inbound.fifo` por
+outbox + relay. Consumidor e relay vêm **desligados** (`SUPPLIES_SQS_CONSUMER_ENABLED`, `SUPPLIES_OUTBOX_RELAY_ENABLED`);
+filas e IAM vêm do Terraform (`terraform/app/messaging.tf`).
+
+---
+
+## 7. Máquina de estados da requisição
 
 ```text
-ABERTA ──enviar──► ENVIADA ──receber──► PRODUTO_RECEBIDO
-   │
-   └──cancelar──► CANCELADA
-
-COMPRA_APROVADA ──receber──► PRODUTO_RECEBIDO   (estado reservado para futuro)
+ABERTA ──enviar──► ENVIADA
+  │                  │
+  ├──────aprovar─────┴──► COMPRA_APROVADA ──receber──► PRODUTO_RECEBIDO
+  │
+  └──cancelar──► CANCELADA   (só a partir de ABERTA; nunca ORDEM_SERVICO)
 ```
 
-- `cancelar` só em `ABERTA`; bloqueia `motivo=ORDEM_SERVICO`.
-- `receber` aceita `ENVIADA` e `COMPRA_APROVADA`.
-- Demais transições → `409`.
+- Pendente = `ABERTA` ou `ENVIADA`; só o administrador aprova.
+- `receber` exige `COMPRA_APROVADA`. Demais transições → `409`.
 
 ---
 
-## 7. Códigos de erro
+## 8. Códigos de erro
 
 | Status | Quando |
 |---|---|
-| `400` | Validação de entrada, chave inválida, valor <= 0 |
-| `404` | Requisição/NF/peça não encontrada |
-| `409` | Duplicidade, transição inválida, peça inativa, saldo insuficiente |
-| `422` | Regra de negócio não atendida (quando aplicável) |
+| `400` | Validação de entrada, chave inválida, valor <= 0, mais de 100 itens |
+| `401` | Token ausente/inválido (ERR-070) |
+| `403` | Perfil sem permissão (ERR-071, ERR-072, ERR-073) |
+| `404` | Requisição/NF/peça não encontrada ou peça inativa no estoque |
+| `409` | Duplicidade, transição inválida, saldo insuficiente, requisição mínima pendente (ERR-069), NF ativa duplicada |
 | `503` | Registry indisponível |
 | `500` | Erro inesperado |
 
 ---
 
-## 8. OpenAPI
+## 9. OpenAPI
 
 - Swagger UI: `http://localhost:8082/q/swagger-ui`
 - OpenAPI JSON: `http://localhost:8082/q/openapi`
-
-Todos os schemas devem refletir o prefixo `/api/v4` e os DTOs reais.

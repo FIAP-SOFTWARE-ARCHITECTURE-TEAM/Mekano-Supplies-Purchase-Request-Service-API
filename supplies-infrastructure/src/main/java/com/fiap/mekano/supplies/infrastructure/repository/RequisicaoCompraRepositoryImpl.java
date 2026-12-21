@@ -1,5 +1,7 @@
 package com.fiap.mekano.supplies.infrastructure.repository;
 
+import com.fiap.mekano.supplies.domain.exception.AppException;
+import com.fiap.mekano.supplies.domain.exception.Messages;
 import com.fiap.mekano.supplies.domain.model.ItemRequisicaoCompra;
 import com.fiap.mekano.supplies.domain.model.RequisicaoCompra;
 import com.fiap.mekano.supplies.domain.port.out.RequisicaoCompraFiltro;
@@ -10,6 +12,7 @@ import com.fiap.mekano.supplies.infrastructure.mapper.ItemRequisicaoCompraEntity
 import com.fiap.mekano.supplies.infrastructure.mapper.RequisicaoCompraEntityMapper;
 import io.quarkus.panache.common.Page;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.hibernate.exception.ConstraintViolationException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -44,16 +47,30 @@ public class RequisicaoCompraRepositoryImpl implements RequisicaoCompraRepositor
         RequisicaoCompraEntity entity = panache.find("uuid", requisicao.getId()).firstResult();
         if (entity == null) {
             entity = mapper.toEntity(requisicao);
-            panache.persist(entity);
+            persistir(entity);
         } else {
             entity.setStatus(requisicao.getStatus().name());
             entity.setMotivo(requisicao.getMotivo().name());
             entity.setObservacao(requisicao.getObservacao());
+            entity.setOsUuid(requisicao.getOsUuid());
+            entity.setPecaUuid(requisicao.getPecaUuid());
+            entity.setAprovadoPor(requisicao.getAprovadoPor());
+            entity.setAprovadoEm(requisicao.getAprovadoEm());
             entity.setUpdatedAt(LocalDateTime.now());
         }
 
         sincronizarItens(requisicao);
         return toDomainList(List.of(entity)).get(0);
+    }
+
+    @Override
+    public boolean existePendenteEstoqueMinimo(UUID pecaUuid) {
+        return panache.count(
+                "from RequisicaoCompraEntity r where r.motivo = 'ESTOQUE_MINIMO'"
+                        + " and r.status in ('ABERTA', 'ENVIADA')"
+                        + " and exists (select 1 from ItemRequisicaoCompraEntity i"
+                        + " where i.requisicaoUuid = r.uuid and i.pecaUuid = :pecaUuid)",
+                Map.of("pecaUuid", pecaUuid)) > 0;
     }
 
     @Override
@@ -80,6 +97,20 @@ public class RequisicaoCompraRepositoryImpl implements RequisicaoCompraRepositor
         Map<String, Object> params = new HashMap<>();
         String query = buildQuery(filtro, params);
         return panache.count(query, params);
+    }
+
+    /** Indice unico parcial ux_requisicoes_minimo_pendente (PostgreSQL) vira 409 ERR-069 (CR-005). */
+    private void persistir(RequisicaoCompraEntity entity) {
+        try {
+            panache.persist(entity);
+        } catch (ConstraintViolationException ex) {
+            String detalhe = (ex.getConstraintName() == null ? "" : ex.getConstraintName())
+                    + " " + (ex.getMessage() == null ? "" : ex.getMessage());
+            if (detalhe.contains("ux_requisicoes_minimo_pendente")) {
+                throw new AppException(409, Messages.get("requisicao_compra.minimo_pendente", entity.getPecaUuid()));
+            }
+            throw ex;
+        }
     }
 
     private void sincronizarItens(RequisicaoCompra requisicao) {

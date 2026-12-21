@@ -55,6 +55,13 @@ public class RequisicaoCompraService implements RequisicaoCompraServicePort {
             pecaUuids.add(item.pecaUuid());
         }
 
+        for (UUID pecaUuid : pecaUuids) {
+            if (repository.existePendenteEstoqueMinimo(pecaUuid)) {
+                Log.warnf("Requisicao ESTOQUE_MINIMO recusada: ja ha pendente para pecaUuid=%s", pecaUuid);
+                throw new AppException(409, Messages.get("requisicao_compra.minimo_pendente", pecaUuid));
+            }
+        }
+
         PecaCatalogResult catalogo = pecaCatalog.buscarPorUuids(pecaUuids);
         if (catalogo == null) {
             Log.warn("Catalogo do Registry retornou resposta nula");
@@ -110,6 +117,15 @@ public class RequisicaoCompraService implements RequisicaoCompraServicePort {
 
     @Override
     @Transactional
+    public RequisicaoCompra aprovar(UUID id, String aprovador) {
+        RequisicaoCompra requisicao = buscar(id).aprovar(aprovador);
+        RequisicaoCompra salva = repository.save(requisicao);
+        Log.infof("Requisicao aprovada: requisicaoUuid=%s, aprovadoPor=%s", salva.getId(), salva.getAprovadoPor());
+        return salva;
+    }
+
+    @Override
+    @Transactional
     public RequisicaoCompra receber(UUID id) {
         RequisicaoCompra requisicao = buscar(id).receber();
         RequisicaoCompra salva = repository.save(requisicao);
@@ -153,6 +169,9 @@ public class RequisicaoCompraService implements RequisicaoCompraServicePort {
     private static List<ItemRequisicaoCompraCommand> validarCommand(CreateRequisicaoCompraCommand command) {
         if (command == null || command.itens() == null || command.itens().isEmpty()) {
             throw new AppException(400, Messages.get("requisicao_compra.itens.required"));
+        }
+        if (command.itens().size() > RequisicaoCompra.MAX_ITENS) {
+            throw new AppException(400, Messages.get("requisicao_compra.itens.limite", RequisicaoCompra.MAX_ITENS));
         }
 
         Set<UUID> pecasVistas = new HashSet<>();

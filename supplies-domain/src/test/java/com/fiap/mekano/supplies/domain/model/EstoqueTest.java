@@ -59,15 +59,57 @@ class EstoqueTest {
     }
 
     @Test
-    @DisplayName("identifica estoque disponivel abaixo ou igual ao minimo")
+    @DisplayName("identifica estoque disponivel estritamente abaixo do minimo")
     void identificaAbaixoDoMinimo() {
         Estoque estoque = Estoque.reconstitute(
-                UUID.randomUUID(), PECA_UUID, 5, 2, 3L, 0, null, null);
+                UUID.randomUUID(), PECA_UUID, 5, 3, 3L, 0, null, null);
         Estoque semMinimo = Estoque.reconstitute(
                 UUID.randomUUID(), UUID.randomUUID(), 0, 0, null, 0, null, null);
 
         assertThat(estoque.abaixoDoMinimo()).isTrue();
         assertThat(semMinimo.abaixoDoMinimo()).isFalse();
+    }
+
+    @Test
+    @DisplayName("ADR-014: igual ao minimo nao dispara; so estritamente abaixo; minimo zero nunca dispara")
+    void minimoEstritamenteAbaixo() {
+        Estoque igual = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 5, 0, 5L, 0, null, null);
+        Estoque abaixo = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 4, 0, 5L, 0, null, null);
+        Estoque minimoZero = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 0, 3, 0L, 0, null, null);
+        Estoque negativoComMinimo = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 0, 3, 2L, 0, null, null);
+
+        assertThat(igual.abaixoDoMinimo()).isFalse();
+        assertThat(abaixo.abaixoDoMinimo()).isTrue();
+        assertThat(minimoZero.abaixoDoMinimo()).isFalse();
+        assertThat(negativoComMinimo.abaixoDoMinimo()).isTrue();
+    }
+
+    @Test
+    @DisplayName("RN-011: faltante da reserva considera so o disponivel positivo")
+    void faltanteParaReserva() {
+        Estoque comSaldo = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 10, 4, null, 0, null, null);
+        Estoque semSaldo = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 2, 5, null, 0, null, null);
+
+        assertThat(comSaldo.faltanteParaReserva(5)).isZero();
+        assertThat(comSaldo.faltanteParaReserva(8)).isEqualTo(2);
+        assertThat(semSaldo.faltanteParaReserva(3)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("RN-038: define o minimo (>= 0) incrementando a versao e recusa valor negativo ou nulo")
+    void definirMinimo() {
+        Estoque estoque = Estoque.reconstitute(UUID.randomUUID(), PECA_UUID, 5, 0, null, 3, null, null);
+
+        Estoque atualizado = estoque.definirMinimo(7L);
+
+        assertThat(atualizado.getEstoqueMinimo()).isEqualTo(7L);
+        assertThat(atualizado.getVersion()).isEqualTo(4);
+        assertThat(atualizado.getSaldoAtual()).isEqualTo(5);
+        assertThat(estoque.definirMinimo(0L).getEstoqueMinimo()).isZero();
+        assertThat(catchThrowableOfType(() -> estoque.definirMinimo(-1L), AppException.class).getStatus())
+                .isEqualTo(400);
+        assertThat(catchThrowableOfType(() -> estoque.definirMinimo(null), AppException.class).getStatus())
+                .isEqualTo(400);
     }
 
     @Test

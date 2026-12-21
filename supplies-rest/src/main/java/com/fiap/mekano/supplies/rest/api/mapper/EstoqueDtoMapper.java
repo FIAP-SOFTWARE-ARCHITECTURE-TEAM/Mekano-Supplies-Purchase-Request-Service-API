@@ -64,6 +64,8 @@ public class EstoqueDtoMapper {
                 movimento.getReferenciaUuid(),
                 movimento.getIdempotencyKey(),
                 movimento.getCreatedAt(),
-                result.idempotente());
+                result.idempotente(),
+                result.reservaPendente(),
+                result.quantidadeFaltante());
     }
 }

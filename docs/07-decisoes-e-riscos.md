@@ -9,7 +9,7 @@
 | ADR-001 | Java 17 + Quarkus 3.36.0 + Maven multi-módulo | Mesmo stack do monólito; produtividade e consistência |
 | ADR-002 | PostgreSQL 16 | Estoque exige ACID, constraints, locks e transações multi-tabela |
 | ADR-003 | Estoque no Supplies; Registry = catálogo | NF + estoque em transação local; sem transação distribuída |
-| ADR-004 | REST/JSON síncrono | Simplicidade; sem broker nesta fase |
+| ADR-004 | REST/JSON síncrono para o catálogo; eventos SQS para a saga da OS | Catálogo segue síncrono; reserva, baixa e compensação são coreografadas por eventos (RN-049, RN-036) |
 | ADR-005 | Idempotência no ledger de estoque; NF local ACID | Retries seguros e consistência local |
 | ADR-006 | Migrations finais + seed | Não há dados a migrar; projeto acadêmico reiniciado |
 | ADR-007 | Sem flag `estoque_creditado` e sem reprocessamento | A transação local torna o flag desnecessário |
@@ -17,35 +17,9 @@
 
 ---
 
-## 2. Roles futuras (comentadas)
+## 2. Perfis (implementados, RN-046)
 
-A autenticação está fora do escopo. Todos os endpoints possuem `@RolesAllowed` comentado com `TODO`.
-
-### Requisições de compra
-
-| Operação | Roles propostas |
-|---|---|
-| `POST`, `GET`, `enviar`, `receber`, `cancelar` | `admin`, `financeiro` |
-
-### NF de entrada
-
-| Operação | Roles propostas |
-|---|---|
-| `POST`, `GET`, `cancelar` | `admin` |
-
-### Estoque interno
-
-| Operação | Roles propostas |
-|---|---|
-| `POST /api/v4/internal/estoque/movimentos` | `service:estoque` |
-| `GET /api/v4/internal/estoque/**` | `service:estoque` |
-
-Formato:
-
-```java
-// TODO: habilitar quando autenticação entrar no escopo
-// @RolesAllowed({"admin", "financeiro"})
-```
+A autenticação por JWT EdDSA está implementada (ver README §10): os endpoints usam `@RolesAllowed` com os perfis `almoxarife`, `administrador` e `service:*`. A baixa manual (RN-037) é exclusiva do almoxarife e a aprovação de compra (RN-060) é exclusiva do administrador.
 
 ---
 

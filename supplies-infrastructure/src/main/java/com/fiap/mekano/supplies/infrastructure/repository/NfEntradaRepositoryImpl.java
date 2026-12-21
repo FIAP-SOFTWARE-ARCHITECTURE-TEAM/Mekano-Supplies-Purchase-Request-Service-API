@@ -54,6 +54,9 @@ public class NfEntradaRepositoryImpl implements NfEntradaRepositoryPort {
             if (isChaveAcessoConstraint(ex)) {
                 throw new AppException(409, Messages.get("nf_entrada.chave_acesso.duplicada"));
             }
+            if (containsIgnoreCase(ex.getMessage() == null ? "" : ex.getMessage(), "ux_nf_entradas_requisicao_ativa")) {
+                throw new AppException(409, Messages.get("nf_entrada.requisicao.ativa"));
+            }
             throw ex;
         }
         return mapper.toDomain(entity);
@@ -75,6 +78,11 @@ public class NfEntradaRepositoryImpl implements NfEntradaRepositoryPort {
         return panache.find("chaveAcesso", chaveAcesso.trim())
                 .firstResultOptional()
                 .map(mapper::toDomain);
+    }
+
+    @Override
+    public boolean existeAtivaPorRequisicao(UUID requisicaoUuid) {
+        return panache.count("requisicaoUuid = ?1 and status = ?2", requisicaoUuid, "ATIVA") > 0;
     }
 
     @Override

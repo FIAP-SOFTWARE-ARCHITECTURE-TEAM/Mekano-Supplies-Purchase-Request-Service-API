@@ -41,10 +41,26 @@ class NfEntradaRepositoryImplTest {
     EntityManager entityManager;
 
     @Test
+    @DisplayName("existeAtivaPorRequisicao e fornecedor persistido (RN-040, RN-041)")
+    void existeAtivaPorRequisicao() {
+        UUID requisicaoUuid = criarRequisicao();
+        assertThat(repository.existeAtivaPorRequisicao(requisicaoUuid)).isFalse();
+
+        NfEntrada salva = repository.save(
+                NfEntrada.criar(CHAVE_B, new BigDecimal("10.00"), requisicaoUuid, "Auto Pecas Ltda"));
+
+        assertThat(repository.existeAtivaPorRequisicao(requisicaoUuid)).isTrue();
+        assertThat(repository.findById(salva.getId()).orElseThrow().getFornecedorNome()).isEqualTo("Auto Pecas Ltda");
+
+        repository.save(salva.cancelar("Duplicidade"));
+        assertThat(repository.existeAtivaPorRequisicao(requisicaoUuid)).isFalse();
+    }
+
+    @Test
     @DisplayName("salva, busca por UUID/chave e atualiza status para CANCELADA")
     void salvaBuscaEAtualiza() {
         UUID requisicaoUuid = criarRequisicao();
-        NfEntrada nf = NfEntrada.criar(CHAVE_A, new BigDecimal("459.00"), requisicaoUuid);
+        NfEntrada nf = NfEntrada.criar(CHAVE_A, new BigDecimal("459.00"), requisicaoUuid, "Fornecedor X");
 
         NfEntrada salva = repository.save(nf);
 
@@ -69,9 +85,9 @@ class NfEntradaRepositoryImplTest {
     void filtraEConta() {
         UUID requisicaoA = criarRequisicao();
         UUID requisicaoB = criarRequisicao();
-        NfEntrada ativa = repository.save(NfEntrada.criar(CHAVE_A, new BigDecimal("100.00"), requisicaoA));
+        NfEntrada ativa = repository.save(NfEntrada.criar(CHAVE_A, new BigDecimal("100.00"), requisicaoA, "Fornecedor X"));
         NfEntrada cancelada = repository.save(
-                NfEntrada.criar(CHAVE_B, new BigDecimal("200.00"), requisicaoB).cancelar("Erro"));
+                NfEntrada.criar(CHAVE_B, new BigDecimal("200.00"), requisicaoB, "Fornecedor X").cancelar("Erro"));
 
         assertThat(repository.findAll(NfEntradaFiltro.vazio(), 0, 10)).hasSize(2);
         assertThat(repository.count(NfEntradaFiltro.vazio())).isEqualTo(2);
@@ -88,10 +104,10 @@ class NfEntradaRepositoryImplTest {
     void rejeitaChaveDuplicada() {
         UUID requisicaoA = criarRequisicao();
         UUID requisicaoB = criarRequisicao();
-        repository.save(NfEntrada.criar(CHAVE_A, new BigDecimal("100.00"), requisicaoA));
+        repository.save(NfEntrada.criar(CHAVE_A, new BigDecimal("100.00"), requisicaoA, "Fornecedor X"));
         entityManager.flush();
 
-        NfEntrada duplicada = NfEntrada.criar(CHAVE_A, new BigDecimal("200.00"), requisicaoB);
+        NfEntrada duplicada = NfEntrada.criar(CHAVE_A, new BigDecimal("200.00"), requisicaoB, "Fornecedor X");
 
         AppException ex = catchThrowableOfType(() -> repository.save(duplicada), AppException.class);
 

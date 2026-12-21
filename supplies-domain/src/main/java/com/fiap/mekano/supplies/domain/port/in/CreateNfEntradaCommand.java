@@ -6,6 +6,7 @@ import java.util.UUID;
 public record CreateNfEntradaCommand(
         UUID requisicaoUuid,
         String chaveAcesso,
-        BigDecimal valorTotal
+        BigDecimal valorTotal,
+        String fornecedorNome
 ) {
 }

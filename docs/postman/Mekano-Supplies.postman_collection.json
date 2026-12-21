@@ -2,11 +2,145 @@
   "info": {
     "_postman_id": "4aee3c6e-a513-4cda-b438-3a9d3db78536",
     "name": "Mekano Supplies Service API",
-    "description": "Colecao focada no dominio Supplies (requisicao de compra, NF de entrada e estoque interno). Fluxo E2E usa Registry + Supplies.",
+    "description": "Colecao do dominio Supplies (requisicao de compra com aprovacao, NF de entrada com fornecedorNome, estoque minimo/baixa/movimento e API interna). Todos os endpoints exigem JWT EdDSA (RN-046): rode a pasta \"Autenticacao\" primeiro (login da equipe em {{authUrl}}/auth/token/equipe). Padrao: Bearer {{tokenAlmoxarife}}; aprovar usa {{tokenAdministrador}}. Preencha as variaveis usuario/senha com as credenciais do ambiente (nunca versionar).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "29252768"
   },
   "item": [
+    {
+      "name": "Autenticacao",
+      "item": [
+        {
+          "name": "Login almoxarife (token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('tokenAlmoxarife', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"{{usuarioAlmoxarife}}\",\n  \"senha\": \"{{senhaAlmoxarife}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{authUrl}}/auth/token/equipe",
+              "host": [
+                "{{authUrl}}"
+              ],
+              "path": [
+                "auth",
+                "token",
+                "equipe"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login administrador (token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('tokenAdministrador', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuario\": \"{{usuarioAdministrador}}\",\n  \"senha\": \"{{senhaAdministrador}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{authUrl}}/auth/token/equipe",
+              "host": [
+                "{{authUrl}}"
+              ],
+              "path": [
+                "auth",
+                "token",
+                "equipe"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Sem token - 401 (ERR-070)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/{{peca1Uuid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "{{peca1Uuid}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "Estoque",
       "item": [
@@ -123,6 +257,204 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Definir estoque minimo PEA-002 (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/estoque/{{peca2Uuid}}/minimo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "estoque",
+                "{{peca2Uuid}}",
+                "minimo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estoqueMinimo\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('estoqueMinimo 0', function () { pm.expect(pm.response.json().estoqueMinimo).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Baixa manual PEA-001 (somente almoxarife)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/estoque/{{peca1Uuid}}/baixas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "estoque",
+                "{{peca1Uuid}}",
+                "baixas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantidade\": 1,\n  \"motivo\": \"Peca danificada (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('DEBITO/AJUSTE', function () { var j = pm.response.json(); pm.expect(j.tipo).to.eql('DEBITO'); pm.expect(j.origem).to.eql('AJUSTE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Baixa manual como administrador - 403 (ERR-073)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/estoque/{{peca1Uuid}}/baixas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "estoque",
+                "{{peca1Uuid}}",
+                "baixas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantidade\": 1,\n  \"motivo\": \"Administrador nao herda a baixa\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdministrador}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reserva sem saldo (reservaPendente + requisicao ORDEM_SERVICO)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/estoque/movimentos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "estoque",
+                "movimentos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pecaUuid\": \"{{peca2Uuid}}\",\n  \"tipo\": \"RESERVA\",\n  \"quantidade\": 1000000,\n  \"origem\": \"EXTERNO\",\n  \"referenciaUuid\": \"{{osUuid}}\",\n  \"idempotencyKey\": \"postman-reserva-{{osUuid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('reservaPendente com faltante', function () { var j = pm.response.json(); pm.expect(j.reservaPendente).to.eql(true); pm.expect(j.quantidadeFaltante).to.be.above(0); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('osUuid', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -169,6 +501,48 @@
           "response": []
         },
         {
+          "name": "Criar requisicao duplicada - 409 (ERR-069)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 3 }\n  ],\n  \"observacao\": \"Segunda pendente da mesma peca\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409 (uma ESTOQUE_MINIMO pendente por peca)', function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Criar requisicao para Cancelar",
           "event": [
             {
@@ -191,7 +565,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"itens\": [\n    { \"pecaUuid\": \"{{peca1Uuid}}\", \"quantidade\": 10 }\n  ],\n  \"observacao\": \"Requisição teste para ser cancelada\"\n}",
+              "raw": "{\n  \"itens\": [\n    { \"pecaUuid\": \"{{peca2Uuid}}\", \"quantidade\": 10 }\n  ],\n  \"observacao\": \"Requisição teste para ser cancelada\"\n}",
               "options": {
                 "raw": {
                   "language": "text"
@@ -306,6 +680,107 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Receber antes de aprovar - 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/receber",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "receber"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409 (receber so apos aprovacao)', function () { pm.response.to.have.status(409); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aprovar requisicao como almoxarife - 403 (ERR-072)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/aprovar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "aprovar"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aprovar requisicao (administrador)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/aprovar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "aprovar"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdministrador}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('COMPRA_APROVADA com aprovadoPor', function () { var j = pm.response.json(); pm.expect(j.status).to.eql('COMPRA_APROVADA'); pm.expect(j.aprovadoPor).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Receber requisicao",
@@ -434,7 +909,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcessoDinamica}}\",\n  \"valorTotal\": 229.50\n}",
+              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcessoDinamica}}\",\n  \"valorTotal\": 229.50,\n  \"fornecedorNome\": \"Auto Pecas Postman Ltda\"\n}",
               "options": {
                 "raw": {
                   "language": "text"
@@ -627,7 +1102,47 @@
           "response": []
         },
         {
-          "name": "3. Receber requisicao",
+          "name": "3. Aprovar requisicao (administrador)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/requisicoes-compra/{{requisicaoUuid}}/aprovar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "requisicoes-compra",
+                "{{requisicaoUuid}}",
+                "aprovar"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdministrador}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Receber requisicao",
           "request": {
             "method": "POST",
             "header": [],
@@ -646,7 +1161,7 @@
           "response": []
         },
         {
-          "name": "4. Registrar NF (credito 10 -> 15)",
+          "name": "5. Registrar NF (credito, com fornecedorNome)",
           "event": [
             {
               "listen": "test",
@@ -677,7 +1192,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcessoDinamica}}\",\n  \"valorTotal\": 229.50\n}",
+              "raw": "{\n  \"requisicaoUuid\": \"{{requisicaoUuid}}\",\n  \"chaveAcesso\": \"{{chaveAcessoDinamica}}\",\n  \"valorTotal\": 229.50,\n  \"fornecedorNome\": \"Auto Pecas Postman Ltda\"\n}",
               "options": {
                 "raw": {
                   "language": "text"
@@ -697,7 +1212,7 @@
           "response": []
         },
         {
-          "name": "5. Consultar estoque apos NF",
+          "name": "6. Consultar estoque apos NF",
           "request": {
             "method": "GET",
             "header": [],
@@ -716,7 +1231,7 @@
           "response": []
         },
         {
-          "name": "6. Cancelar NF (estorno 15 -> 10)",
+          "name": "7. Cancelar NF (estorno)",
           "request": {
             "method": "POST",
             "header": [
@@ -744,7 +1259,7 @@
           "response": []
         },
         {
-          "name": "7. Consultar estoque apos estorno",
+          "name": "8. Consultar estoque apos estorno",
           "request": {
             "method": "GET",
             "header": [],
@@ -797,6 +1312,48 @@
     {
       "key": "requisicaoCancelarUuid",
       "value": "16b421b1-01b2-4050-99c9-123aaeecb502"
+    },
+    {
+      "key": "authUrl",
+      "value": "http://localhost:9000"
+    },
+    {
+      "key": "usuarioAlmoxarife",
+      "value": ""
+    },
+    {
+      "key": "senhaAlmoxarife",
+      "value": ""
+    },
+    {
+      "key": "usuarioAdministrador",
+      "value": ""
+    },
+    {
+      "key": "senhaAdministrador",
+      "value": ""
+    },
+    {
+      "key": "tokenAlmoxarife",
+      "value": ""
+    },
+    {
+      "key": "tokenAdministrador",
+      "value": ""
+    },
+    {
+      "key": "osUuid",
+      "value": "99999999-9999-9999-9999-999999999999"
     }
-  ]
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{tokenAlmoxarife}}",
+        "type": "string"
+      }
+    ]
+  }
 }

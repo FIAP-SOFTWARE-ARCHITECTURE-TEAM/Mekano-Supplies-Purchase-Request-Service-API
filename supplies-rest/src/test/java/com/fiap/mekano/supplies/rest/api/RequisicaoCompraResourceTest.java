@@ -7,6 +7,7 @@ import com.fiap.mekano.supplies.domain.port.out.PecaCatalogResult;
 import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +29,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 
 @QuarkusTest
+@TestSecurity(user = "admin-1", roles = {"almoxarife", "administrador"})
 @DisplayName("RequisicaoCompraResource")
 class RequisicaoCompraResourceTest {
 
@@ -288,7 +290,7 @@ class RequisicaoCompraResourceTest {
     }
 
     @Test
-    @DisplayName("POST envia e recebe requisicao com transicoes validas")
+    @DisplayName("POST envia, aprova e recebe requisicao com transicoes validas")
     void enviarEReceberRequisicao() {
         String uuid = criarRequisicaoEObterUuid(PECA_A);
 
@@ -298,6 +300,18 @@ class RequisicaoCompraResourceTest {
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("ENVIADA"));
+
+        // RN-044: receber exige COMPRA_APROVADA; ENVIADA ainda nao pode.
+        given().when().post(BASE_PATH + "/" + uuid + "/receber").then().statusCode(409);
+
+        given()
+                .when()
+                .post(BASE_PATH + "/" + uuid + "/aprovar")
+                .then()
+                .statusCode(200)
+                .body("status", equalTo("COMPRA_APROVADA"))
+                .body("aprovadoPor", equalTo("admin-1"))
+                .body("aprovadoEm", notNullValue());
 
         given()
                 .when()

@@ -3,17 +3,26 @@ package com.fiap.mekano.supplies.application.service;
 import com.fiap.mekano.supplies.domain.exception.AppException;
 import com.fiap.mekano.supplies.domain.exception.Messages;
 import com.fiap.mekano.supplies.domain.model.Estoque;
+import com.fiap.mekano.supplies.domain.model.ItemRequisicaoCompra;
 import com.fiap.mekano.supplies.domain.model.MovimentoEstoque;
+import com.fiap.mekano.supplies.domain.model.OrigemMovimentoEstoque;
 import com.fiap.mekano.supplies.domain.model.PageResult;
+import com.fiap.mekano.supplies.domain.model.RequisicaoCompra;
+import com.fiap.mekano.supplies.domain.model.TipoMovimentoEstoque;
 import com.fiap.mekano.supplies.domain.port.in.EstoqueServicePort;
 import com.fiap.mekano.supplies.domain.port.in.MovimentarEstoqueCommand;
 import com.fiap.mekano.supplies.domain.port.in.MovimentoEstoqueResult;
 import com.fiap.mekano.supplies.domain.port.out.EstoqueRepositoryPort;
 import com.fiap.mekano.supplies.domain.port.out.MovimentoEstoqueRepositoryPort;
+import com.fiap.mekano.supplies.domain.port.out.PecaCatalogItem;
+import com.fiap.mekano.supplies.domain.port.out.RequisicaoCompraRepositoryPort;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -25,11 +34,20 @@ public class EstoqueService implements EstoqueServicePort {
 
     private final EstoqueRepositoryPort estoqueRepository;
     private final MovimentoEstoqueRepositoryPort movimentoRepository;
+    private final PecaCatalogoLotes catalogo;
+    private final EstoqueMinimoAvaliador minimoAvaliador;
+    private final RequisicaoCompraRepositoryPort requisicaoRepository;
 
     public EstoqueService(EstoqueRepositoryPort estoqueRepository,
-                         MovimentoEstoqueRepositoryPort movimentoRepository) {
+                          MovimentoEstoqueRepositoryPort movimentoRepository,
+                          PecaCatalogoLotes catalogo,
+                          EstoqueMinimoAvaliador minimoAvaliador,
+                          RequisicaoCompraRepositoryPort requisicaoRepository) {
         this.estoqueRepository = estoqueRepository;
         this.movimentoRepository = movimentoRepository;
+        this.catalogo = catalogo;
+        this.minimoAvaliador = minimoAvaliador;
+        this.requisicaoRepository = requisicaoRepository;
     }
 
     @Override
@@ -43,7 +61,45 @@ public class EstoqueService implements EstoqueServicePort {
     @Transactional
     public Estoque buscar(UUID pecaUuid) {
         validarPecaUuid(pecaUuid);
+        catalogo.exigirAtiva(pecaUuid);
         return estoqueRepository.findOrCreateAndLock(pecaUuid);
+    }
+
+    @Override
+    @Transactional
+    public Estoque definirMinimo(UUID pecaUuid, Long estoqueMinimo) {
+        validarPecaUuid(pecaUuid);
+        if (estoqueMinimo == null || estoqueMinimo < 0) {
+            throw new AppException(400, Messages.get("estoque.minimo.invalido"));
+        }
+        catalogo.exigirAtiva(pecaUuid);
+        Estoque estoque = estoqueRepository.findOrCreateAndLock(pecaUuid);
+        Estoque atualizado = estoqueRepository.save(estoque.definirMinimo(estoqueMinimo));
+        Log.infof("Estoque minimo definido: pecaUuid=%s, estoqueMinimo=%d, disponivel=%d",
+                pecaUuid, estoqueMinimo, atualizado.disponivel());
+        minimoAvaliador.reavaliar(atualizado);
+        return atualizado;
+    }
+
+    @Override
+    @Transactional
+    public MovimentoEstoqueResult baixaManual(UUID pecaUuid, Long quantidade, String motivo) {
+        validarPecaUuid(pecaUuid);
+        if (quantidade == null || quantidade <= 0) {
+            throw new AppException(400, Messages.get("estoque.quantidade.invalida"));
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new AppException(400, Messages.get("estoque.baixa.motivo.required"));
+        }
+        catalogo.exigirAtiva(pecaUuid);
+        MovimentoEstoqueResult resultado = aplicarMovimento(new MovimentarEstoqueCommand(
+                pecaUuid, TipoMovimentoEstoque.DEBITO, quantidade, OrigemMovimentoEstoque.AJUSTE,
+                null, "baixa:%s".formatted(UUID.randomUUID())));
+        reavaliarMinimo(List.of(pecaUuid));
+        // O ledger nao tem coluna de motivo (DATA_MODEL §2.4.2): o motivo fica na trilha de log.
+        Log.infof("Baixa manual de estoque: pecaUuid=%s, quantidade=%d, motivo=%s, movimentoUuid=%s",
+                pecaUuid, quantidade, motivo.trim(), resultado.movimento().getId());
+        return resultado;
     }
 
     @Override
@@ -58,6 +114,48 @@ public class EstoqueService implements EstoqueServicePort {
     @Override
     @Transactional
     public MovimentoEstoqueResult movimentar(MovimentarEstoqueCommand command) {
+        validarCommand(command);
+        PecaCatalogItem peca = catalogo.exigirAtiva(command.pecaUuid());
+
+        // RESERVA sem saldo e aceita (RN-011): a parte sem cobertura vira requisicao ORDEM_SERVICO.
+        long faltante = 0;
+        if (command.tipo() == TipoMovimentoEstoque.RESERVA) {
+            faltante = estoqueRepository.findOrCreateAndLock(command.pecaUuid())
+                    .faltanteParaReserva(command.quantidade());
+            if (faltante > 0 && command.referenciaUuid() == null) {
+                throw new AppException(400, Messages.get("estoque.reserva.referencia.required"));
+            }
+        }
+
+        MovimentoEstoqueResult resultado = aplicarMovimento(command);
+        if (resultado.idempotente()) {
+            return resultado;
+        }
+        if (faltante > 0) {
+            RequisicaoCompra requisicao = RequisicaoCompra.criarPorOrdemServico(
+                    List.of(ItemRequisicaoCompra.criar(peca.uuid(), peca.codigo(), peca.descricao(),
+                            faltante, peca.valorUnitario())),
+                    command.referenciaUuid(),
+                    "Reserva sem saldo da OS " + command.referenciaUuid());
+            requisicaoRepository.save(requisicao);
+            Log.infof("Reserva pendente: requisicaoUuid=%s, osUuid=%s, pecaUuid=%s, faltante=%d",
+                    requisicao.getId(), command.referenciaUuid(), command.pecaUuid(), faltante);
+        }
+        reavaliarMinimo(List.of(command.pecaUuid()));
+        return new MovimentoEstoqueResult(resultado.movimento(), false, faltante > 0, faltante);
+    }
+
+    @Override
+    @Transactional
+    public void reavaliarMinimo(Collection<UUID> pecaUuids) {
+        for (UUID pecaUuid : new LinkedHashSet<>(pecaUuids)) {
+            minimoAvaliador.reavaliar(estoqueRepository.findOrCreateAndLock(pecaUuid));
+        }
+    }
+
+    @Override
+    @Transactional
+    public MovimentoEstoqueResult aplicarMovimento(MovimentarEstoqueCommand command) {
         validarCommand(command);
         String idempotencyKey = command.idempotencyKey().trim();
 

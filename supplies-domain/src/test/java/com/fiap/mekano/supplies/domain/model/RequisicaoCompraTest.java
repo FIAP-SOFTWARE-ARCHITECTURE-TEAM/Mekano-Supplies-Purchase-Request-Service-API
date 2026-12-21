@@ -72,20 +72,16 @@ class RequisicaoCompraTest {
     }
 
     @Test
-    @DisplayName("permite enviar e receber requisicao nas transicoes previstas")
-    void enviaERecebe() {
+    @DisplayName("enviar leva ABERTA a ENVIADA, que nao pode ser recebida sem aprovacao (RN-044)")
+    void enviaMasNaoRecebeSemAprovacao() {
         RequisicaoCompra aberta = RequisicaoCompra.criar(List.of(item(PECA_A)), null);
 
         RequisicaoCompra enviada = aberta.enviar();
-        RequisicaoCompra recebida = enviada.receber();
 
         assertThat(aberta.getStatus()).isEqualTo(StatusRequisicao.ABERTA);
         assertThat(enviada.getStatus()).isEqualTo(StatusRequisicao.ENVIADA);
-        assertThat(recebida.getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
-        assertThat(aberta.getStatus()).isEqualTo(StatusRequisicao.ABERTA);
-        assertThat(enviada.getStatus()).isEqualTo(StatusRequisicao.ENVIADA);
-        assertThat(recebida.getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
-        assertThat(recebida.getId()).isEqualTo(aberta.getId());
+        assertThat(enviada.getId()).isEqualTo(aberta.getId());
+        assertStatus(enviada::receber, 409);
     }
 
     @Test
@@ -113,6 +109,97 @@ class RequisicaoCompraTest {
         assertThat(aberta.cancelar().getStatus()).isEqualTo(StatusRequisicao.CANCELADA);
         assertStatus(ordemServico::cancelar, 409);
         assertStatus(enviada::cancelar, 409);
+    }
+
+    @Test
+    @DisplayName("RN-045: aceita 100 itens e recusa 101 com 400")
+    void limiteDe100Itens() {
+        assertThat(RequisicaoCompra.criar(itens(100), null).getItens()).hasSize(100);
+
+        AppException ex = catchThrowableOfType(
+                () -> RequisicaoCompra.criar(itens(101), null), AppException.class);
+
+        assertThat(ex.getStatus()).isEqualTo(400);
+        assertThat(ex.getMessage()).contains("no máximo 100 itens");
+    }
+
+    @Test
+    @DisplayName("RN-060: aprova pendente (ABERTA ou ENVIADA) registrando quem e quando")
+    void aprovaPendente() {
+        RequisicaoCompra aberta = RequisicaoCompra.criar(List.of(item(PECA_A)), null);
+
+        RequisicaoCompra aprovadaDaAberta = aberta.aprovar("admin-1");
+        RequisicaoCompra aprovadaDaEnviada = aberta.enviar().aprovar(" admin-2 ");
+
+        assertThat(aberta.pendente()).isTrue();
+        assertThat(aprovadaDaAberta.getStatus()).isEqualTo(StatusRequisicao.COMPRA_APROVADA);
+        assertThat(aprovadaDaAberta.getAprovadoPor()).isEqualTo("admin-1");
+        assertThat(aprovadaDaAberta.getAprovadoEm()).isNotNull();
+        assertThat(aprovadaDaAberta.pendente()).isFalse();
+        assertThat(aprovadaDaEnviada.getAprovadoPor()).isEqualTo("admin-2");
+        assertThat(aprovadaDaAberta.receber().getAprovadoPor()).isEqualTo("admin-1");
+    }
+
+    @Test
+    @DisplayName("RN-060: aprovar fora de pendente responde 409 e aprovador vazio responde 400")
+    void aprovarInvalido() {
+        RequisicaoCompra aprovada = RequisicaoCompra.criar(List.of(item(PECA_A)), null).aprovar("admin");
+        RequisicaoCompra cancelada = RequisicaoCompra.criar(List.of(item(PECA_A)), null).cancelar();
+        RequisicaoCompra aberta = RequisicaoCompra.criar(List.of(item(PECA_A)), null);
+
+        assertStatus(() -> aprovada.aprovar("admin"), 409);
+        assertStatus(() -> aprovada.receber().aprovar("admin"), 409);
+        assertStatus(() -> cancelada.aprovar("admin"), 409);
+        assertStatus(() -> aberta.aprovar(" "), 400);
+        assertStatus(() -> aberta.aprovar(null), 400);
+    }
+
+    @Test
+    @DisplayName("CR-005: so a requisicao ESTOQUE_MINIMO de uma peca guarda PECA_UUID")
+    void pecaUuidSoComUmItem() {
+        assertThat(RequisicaoCompra.criar(List.of(item(PECA_A)), null).getPecaUuid()).isEqualTo(PECA_A);
+        assertThat(RequisicaoCompra.criar(List.of(item(PECA_A), item(PECA_B)), null).getPecaUuid()).isNull();
+        assertThat(RequisicaoCompra.criarPorEstoqueMinimo(item(PECA_B), "auto").getPecaUuid()).isEqualTo(PECA_B);
+        assertStatus(() -> RequisicaoCompra.criarPorEstoqueMinimo(null, "auto"), 400);
+    }
+
+    @Test
+    @DisplayName("RN-011: requisicao ORDEM_SERVICO nasce ABERTA com OS_UUID e nao e cancelavel")
+    void criaPorOrdemServico() {
+        UUID osUuid = UUID.randomUUID();
+
+        RequisicaoCompra requisicao = RequisicaoCompra.criarPorOrdemServico(
+                List.of(item(PECA_A)), osUuid, "Reserva sem saldo");
+
+        assertThat(requisicao.getMotivo()).isEqualTo(MotivoRequisicao.ORDEM_SERVICO);
+        assertThat(requisicao.getStatus()).isEqualTo(StatusRequisicao.ABERTA);
+        assertThat(requisicao.getOsUuid()).isEqualTo(osUuid);
+        assertThat(requisicao.getPecaUuid()).isNull();
+        assertThat(requisicao.pendente()).isTrue();
+        assertStatus(requisicao::cancelar, 409);
+        assertStatus(() -> RequisicaoCompra.criarPorOrdemServico(List.of(item(PECA_A)), null, null), 400);
+    }
+
+    @Test
+    @DisplayName("reconstitute completo preserva OS, peca e aprovacao")
+    void reconstituteCompleto() {
+        UUID os = UUID.randomUUID();
+        LocalDateTime em = LocalDateTime.of(2026, 12, 1, 9, 0);
+
+        RequisicaoCompra r = RequisicaoCompra.reconstitute(UUID.randomUUID(), List.of(item(PECA_A)),
+                StatusRequisicao.COMPRA_APROVADA, MotivoRequisicao.ORDEM_SERVICO, null, os, PECA_A, "adm", em,
+                em);
+
+        assertThat(r.getOsUuid()).isEqualTo(os);
+        assertThat(r.getPecaUuid()).isEqualTo(PECA_A);
+        assertThat(r.getAprovadoPor()).isEqualTo("adm");
+        assertThat(r.getAprovadoEm()).isEqualTo(em);
+    }
+
+    private static List<ItemRequisicaoCompra> itens(int quantidade) {
+        return java.util.stream.IntStream.range(0, quantidade)
+                .mapToObj(i -> item(UUID.randomUUID()))
+                .toList();
     }
 
     private static void assertStatus(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, int status) {

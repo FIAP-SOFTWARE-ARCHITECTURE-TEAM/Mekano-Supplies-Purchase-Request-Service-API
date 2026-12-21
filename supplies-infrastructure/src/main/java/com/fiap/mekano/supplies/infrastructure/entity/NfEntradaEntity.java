@@ -34,6 +34,9 @@ public class NfEntradaEntity extends BaseEntity {
     @Column(name = "valor_total", nullable = false, precision = 12, scale = 2)
     private BigDecimal valorTotal;
 
+    @Column(name = "fornecedor_nome", nullable = false, length = 150)
+    private String fornecedorNome;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 

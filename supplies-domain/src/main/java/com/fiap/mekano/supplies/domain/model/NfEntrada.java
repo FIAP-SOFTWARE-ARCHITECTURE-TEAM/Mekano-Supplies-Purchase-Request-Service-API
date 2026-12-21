@@ -34,25 +34,30 @@ public class NfEntrada {
 
     private static final int CHAVE_ACESSO_LENGTH = 44;
     private static final int MOTIVO_CANCELAMENTO_MAX_LENGTH = 255;
+    private static final int FORNECEDOR_NOME_MAX_LENGTH = 150;
 
     private final UUID id;
     private final String chaveAcesso;
     private final BigDecimal valorTotal;
+    private final String fornecedorNome;
     private final UUID requisicaoUuid;
     private final StatusNfEntrada status;
     private final String motivoCancelamento;
     private final LocalDateTime dataCancelamento;
     private final LocalDateTime createdAt;
 
-    public static NfEntrada criar(String chaveAcesso, BigDecimal valorTotal, UUID requisicaoUuid) {
+    public static NfEntrada criar(String chaveAcesso, BigDecimal valorTotal, UUID requisicaoUuid,
+                                  String fornecedorNome) {
         String chaveNormalizada = validarChaveAcesso(chaveAcesso);
         BigDecimal valorNormalizado = validarValorTotal(valorTotal);
         validarRequisicaoUuid(requisicaoUuid);
+        String fornecedorNormalizado = validarFornecedorNome(fornecedorNome);
 
         return NfEntrada.builder()
                 .id(UUID.randomUUID())
                 .chaveAcesso(chaveNormalizada)
                 .valorTotal(valorNormalizado)
+                .fornecedorNome(fornecedorNormalizado)
                 .requisicaoUuid(requisicaoUuid)
                 .status(StatusNfEntrada.ATIVA)
                 .createdAt(LocalDateTime.now())
@@ -60,14 +65,15 @@ public class NfEntrada {
     }
 
     public static NfEntrada reconstitute(UUID id, String chaveAcesso, BigDecimal valorTotal,
-                                         UUID requisicaoUuid, StatusNfEntrada status,
-                                         String motivoCancelamento, LocalDateTime dataCancelamento,
-                                         LocalDateTime createdAt) {
+                                         UUID requisicaoUuid, String fornecedorNome,
+                                         StatusNfEntrada status, String motivoCancelamento,
+                                         LocalDateTime dataCancelamento, LocalDateTime createdAt) {
         validarId(id);
         String chaveNormalizada = validarChaveAcesso(chaveAcesso);
         BigDecimal valorNormalizado = validarValorTotal(valorTotal);
         validarRequisicaoUuid(requisicaoUuid);
         validarStatus(status);
+        String fornecedorNormalizado = validarFornecedorNome(fornecedorNome);
         validarMotivoCancelamentoOpcional(motivoCancelamento);
 
         return NfEntrada.builder()
@@ -75,6 +81,7 @@ public class NfEntrada {
                 .chaveAcesso(chaveNormalizada)
                 .valorTotal(valorNormalizado)
                 .requisicaoUuid(requisicaoUuid)
+                .fornecedorNome(fornecedorNormalizado)
                 .status(status)
                 .motivoCancelamento(motivoCancelamento)
                 .dataCancelamento(dataCancelamento)
@@ -91,6 +98,7 @@ public class NfEntrada {
                 .chaveAcesso(chaveAcesso)
                 .valorTotal(valorTotal)
                 .requisicaoUuid(requisicaoUuid)
+                .fornecedorNome(fornecedorNome)
                 .status(StatusNfEntrada.CANCELADA)
                 .motivoCancelamento(validarMotivoCancelamento(motivo))
                 .dataCancelamento(LocalDateTime.now())
@@ -114,6 +122,17 @@ public class NfEntrada {
             throw new AppException(400, Messages.get("nf_entrada.valor_total.invalido"));
         }
         return valorTotal.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static String validarFornecedorNome(String fornecedorNome) {
+        if (fornecedorNome == null || fornecedorNome.isBlank()) {
+            throw new AppException(400, Messages.get("nf_entrada.fornecedor.required"));
+        }
+        String nome = fornecedorNome.trim();
+        if (nome.length() > FORNECEDOR_NOME_MAX_LENGTH) {
+            throw new AppException(400, Messages.get("nf_entrada.fornecedor.invalido"));
+        }
+        return nome;
     }
 
     private static void validarRequisicaoUuid(UUID requisicaoUuid) {

@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
@@ -27,4 +28,16 @@ public class RequisicaoCompraEntity extends BaseEntity {
 
     @Column(name = "observacao", length = 255)
     private String observacao;
+
+    @Column(name = "os_uuid")
+    private UUID osUuid;
+
+    @Column(name = "peca_uuid")
+    private UUID pecaUuid;
+
+    @Column(name = "aprovado_por", length = 100)
+    private String aprovadoPor;
+
+    @Column(name = "aprovado_em")
+    private LocalDateTime aprovadoEm;
 }

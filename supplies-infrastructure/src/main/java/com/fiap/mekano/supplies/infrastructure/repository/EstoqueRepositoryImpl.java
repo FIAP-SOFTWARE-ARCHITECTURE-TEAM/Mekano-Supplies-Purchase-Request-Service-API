@@ -92,7 +92,8 @@ public class EstoqueRepositoryImpl implements EstoqueRepositoryPort {
     public List<Estoque> findAbaixoMinimo(int page, int size) {
         return panache.find("""
                 estoqueMinimo is not null
-                and saldoAtual - saldoReservado <= estoqueMinimo
+                and estoqueMinimo > 0
+                and saldoAtual - saldoReservado < estoqueMinimo
                 order by pecaUuid
                 """)
                 .page(Page.of(page, size))
@@ -106,7 +107,8 @@ public class EstoqueRepositoryImpl implements EstoqueRepositoryPort {
     public long countAbaixoMinimo() {
         return panache.count("""
                 estoqueMinimo is not null
-                and saldoAtual - saldoReservado <= estoqueMinimo
+                and estoqueMinimo > 0
+                and saldoAtual - saldoReservado < estoqueMinimo
                 """);
     }
 }

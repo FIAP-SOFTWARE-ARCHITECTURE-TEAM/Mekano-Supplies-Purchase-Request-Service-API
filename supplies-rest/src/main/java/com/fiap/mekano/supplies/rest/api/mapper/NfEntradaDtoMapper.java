@@ -25,7 +25,8 @@ public class NfEntradaDtoMapper {
         return new CreateNfEntradaCommand(
                 request.getRequisicaoUuid(),
                 request.getChaveAcesso(),
-                request.getValorTotal());
+                request.getValorTotal(),
+                request.getFornecedorNome());
     }
 
     public NfEntradaResponse toResponse(NfEntradaDetalhe detalhe) {
@@ -62,6 +63,7 @@ public class NfEntradaDtoMapper {
                 nfEntrada.getRequisicaoUuid(),
                 nfEntrada.getChaveAcesso(),
                 nfEntrada.getValorTotal(),
+                nfEntrada.getFornecedorNome(),
                 nfEntrada.getStatus().name(),
                 nfEntrada.getMotivoCancelamento(),
                 nfEntrada.getDataCancelamento(),
