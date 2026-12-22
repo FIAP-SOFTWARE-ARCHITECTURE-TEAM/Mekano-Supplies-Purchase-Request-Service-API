@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # O fluxo de requisicao de compra consome o batch de pecas do Registry,
       # entao o servico de cadastro precisa estar no ar para o Newman do Supplies.
@@ -115,3 +117,23 @@ jobs:
         run: |
           docker compose down -v
           docker compose -f registry/docker-compose.yml down -v
+
+      # RN-053: falha o CI se o quality gate reprovar. Único caso de pulo em PR: fork (sem secrets).
+      # O plano Free só analisa a branch principal e PRs voltados para ela.
+      - name: SonarCloud (quality gate)
+        if: >
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::Secret SONAR_TOKEN ausente. Cadastre-o em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          ./mvnw -B -ntp test-compile org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
+            -Dsonar.organization=fiap-software-architecture-team \
+            -Dsonar.projectKey=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.coverage.jacoco.xmlReportPaths="$GITHUB_WORKSPACE/supplies-domain/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-application/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-infrastructure/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-rest/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-infrastructure/target/jacoco-report/jacoco.xml","$GITHUB_WORKSPACE/supplies-rest/target/jacoco-report/jacoco.xml"
