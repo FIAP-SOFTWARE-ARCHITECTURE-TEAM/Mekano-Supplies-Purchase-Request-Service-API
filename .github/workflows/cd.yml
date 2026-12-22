@@ -1,0 +1,262 @@
+name: CD
+
+# Deploy no EKS mekano-eks (ADR-021/023). Este workflow não destrói nada.
+# Migrações: Flyway na subida da aplicação (quarkus.flyway.migrate-at-start).
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+concurrency:
+  group: cd-mekano-supplies-service-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME || 'mekano-eks' }}
+  IMAGE_NAME: ghcr.io/fiap-software-architecture-team/mekano-supplies-service
+  DEPLOY_ENV: prod
+  # Fixo: é o namespace declarado em k8s/base/kustomization.yaml e na trust policy do IRSA
+  K8S_NAMESPACE: mekano
+  AUTH_SECRETS_PREFIX: mekano/${{ vars.AUTH_ENVIRONMENT || 'dev' }}/auth
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Maven verify
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+
+  preflight:
+    name: Validar pré-requisitos
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - name: Validar variáveis e secrets do GitHub
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          AUTH_API_URL: ${{ vars.AUTH_API_URL }}
+        run: |
+          faltando=()
+          declare -A obrigatorios=(
+            [AWS_ROLE_ARN]='GitHub vars.AWS_ROLE_ARN'
+            [GHCR_PULL_TOKEN]='GitHub secrets.GHCR_PULL_TOKEN (PAT classic com read:packages)'
+            [AUTH_API_URL]='GitHub vars.AUTH_API_URL (output auth_api_endpoint do Mekano-Serverless)'
+          )
+          for nome in "${!obrigatorios[@]}"; do
+            valor="${!nome:-}"
+            if [ -z "${valor//[[:space:]]/}" ] || [[ "$valor" == REPLACE_WITH_* ]]; then
+              faltando+=("$nome <- ${obrigatorios[$nome]}")
+            fi
+          done
+          if [ ${#faltando[@]} -gt 0 ]; then
+            echo "::error::Deploy abortado: pré-requisitos ausentes ou com placeholder (veja README, seção Deploy)."
+            printf 'Faltando: %s\n' "${faltando[@]}" >&2
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Validar recursos na AWS
+        run: |
+          faltando=()
+          verificar() {
+            local descricao="$1"; shift
+            "$@" >/dev/null 2>&1 || faltando+=("$descricao")
+          }
+          verificar "Cluster EKS $EKS_CLUSTER_NAME (Mekano-Infrastructure-K8s / OS)" aws eks describe-cluster --name "$EKS_CLUSTER_NAME"
+          verificar "Segredo $AUTH_SECRETS_PREFIX/jwt-public-key com valor (Mekano-Serverless)" aws secretsmanager get-secret-value --secret-id "$AUTH_SECRETS_PREFIX/jwt-public-key"
+          verificar "Segredo $AUTH_SECRETS_PREFIX/servico/supplies-purchase com valor (Mekano-Serverless)" aws secretsmanager get-secret-value --secret-id "$AUTH_SECRETS_PREFIX/servico/supplies-purchase"
+          verificar "Segredo do banco mekano/prod/mekano-supplies/db (workflow Infra Database)" aws secretsmanager get-secret-value --secret-id "mekano/prod/mekano-supplies/db"
+          verificar "Fila os-inbound.fifo (terraform/app do OS)" aws sqs get-queue-url --queue-name os-inbound.fifo
+          if [ ${#faltando[@]} -gt 0 ]; then
+            echo "::error::Deploy abortado: recursos AWS ausentes, sem valor ou sem permissão de leitura."
+            printf 'Faltando: %s\n' "${faltando[@]}" >&2
+            exit 1
+          fi
+
+  build-and-push:
+    name: Build & Push Docker Image
+    needs: [test, preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.IMAGE_NAME }}:latest
+
+  infra-app:
+    name: Terraform AWS App (prod)
+    needs: [build-and-push]
+    runs-on: ubuntu-latest
+    environment: prod
+    # Mesmo grupo do workflow manual de infra, para não disputar o state
+    concurrency:
+      group: terraform-mekano-supplies-app-prod
+      cancel-in-progress: false
+    outputs:
+      irsa_role_arn: ${{ steps.tf_outputs.outputs.irsa_role_arn }}
+      supplies_os_events_queue_url: ${{ steps.tf_outputs.outputs.supplies_os_events_queue_url }}
+      supplies_os_events_dlq_url: ${{ steps.tf_outputs.outputs.supplies_os_events_dlq_url }}
+      os_inbound_queue_url: ${{ steps.tf_outputs.outputs.os_inbound_queue_url }}
+    defaults:
+      run:
+        working-directory: terraform/app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET || 'mekano-terraform-state-us-east-1' }}" \
+            -backend-config="key=services/supplies-service/${DEPLOY_ENV}/app/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform Apply
+        run: |
+          terraform plan -input=false -out=tfplan \
+            -var="environment=${DEPLOY_ENV}" \
+            -var="eks_cluster_name=${EKS_CLUSTER_NAME}" \
+            -var="k8s_namespace=${K8S_NAMESPACE}" \
+            -var="k8s_service_account_name=mekano-supplies-service"
+          # Aborta se o plano remover algum recurso: o CD não destrói nada
+          if terraform show -json tfplan | jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length > 0' >/dev/null; then
+            echo "::error::Deploy abortado: o plano do Terraform remove recursos. Revise e aplique manualmente."
+            terraform show -no-color tfplan
+            exit 1
+          fi
+          terraform apply -input=false tfplan
+
+      - name: Export Terraform Outputs
+        id: tf_outputs
+        run: |
+          echo "irsa_role_arn=$(terraform output -raw irsa_role_arn)" >> "$GITHUB_OUTPUT"
+          echo "supplies_os_events_queue_url=$(terraform output -raw supplies_os_events_queue_url)" >> "$GITHUB_OUTPUT"
+          echo "supplies_os_events_dlq_url=$(terraform output -raw supplies_os_events_dlq_url)" >> "$GITHUB_OUTPUT"
+          echo "os_inbound_queue_url=$(terraform output -raw os_inbound_queue_url)" >> "$GITHUB_OUTPUT"
+
+  deploy-k8s:
+    name: Deploy to EKS (prod)
+    needs: [infra-app]
+    runs-on: ubuntu-latest
+    environment: prod
+    # Os nomes destas variáveis casam com os REPLACE_WITH_<NOME> dos manifestos
+    env:
+      DEPLOY_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      IRSA_ROLE_ARN: ${{ needs.infra-app.outputs.irsa_role_arn }}
+      SUPPLIES_INBOUND_QUEUE_URL: ${{ needs.infra-app.outputs.supplies_os_events_queue_url }}
+      SUPPLIES_INBOUND_DLQ_URL: ${{ needs.infra-app.outputs.supplies_os_events_dlq_url }}
+      OS_INBOUND_QUEUE_URL: ${{ needs.infra-app.outputs.os_inbound_queue_url }}
+      AUTH_API_URL: ${{ vars.AUTH_API_URL }}
+      REGISTRY_URL: ${{ vars.REGISTRY_URL || 'http://mekano-registry-service.mekano.svc.cluster.local' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Renderizar manifestos (falha se sobrar placeholder)
+        run: |
+          bash .github/scripts/render-manifests.sh k8s/overlays/prod "$RUNNER_TEMP/manifests.yaml"
+          sed -i "s|image: ${IMAGE_NAME}:latest|image: ${IMAGE_NAME}:${GITHUB_SHA}|" "$RUNNER_TEMP/manifests.yaml"
+
+      - name: Sync Secrets from AWS Secrets Manager
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USER: ${{ vars.GHCR_PULL_USER || github.actor }}
+        run: |
+          AUTH_DIR="$RUNNER_TEMP/auth"
+          trap 'rm -rf "$AUTH_DIR"' EXIT
+          bash .github/scripts/auth-secrets.sh "$AUTH_DIR" supplies-purchase
+          SECRET_JSON=$(aws secretsmanager get-secret-value \
+            --secret-id "mekano/prod/mekano-supplies/db" \
+            --query SecretString \
+            --output text)
+          campo() { jq -er ".$1" <<<"$SECRET_JSON"; }
+          # Atribuição separada: um campo ausente derruba o passo em vez de virar valor vazio
+          DB_HOST=$(campo host)
+          DB_PORT=$(campo port)
+          DB_NAME=$(campo dbname)
+          DB_USER=$(campo username)
+          DB_PASSWORD=$(campo password)
+
+          kubectl create namespace "$K8S_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret docker-registry ghcr-pull-secret \
+            --namespace "$K8S_NAMESPACE" \
+            --docker-server=ghcr.io \
+            --docker-username="$GHCR_PULL_USER" \
+            --docker-password="$GHCR_PULL_TOKEN" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic mekano-supplies-service-secret \
+            --namespace "$K8S_NAMESPACE" \
+            --from-literal=SUPPLIES_DB_HOST="$DB_HOST" \
+            --from-literal=SUPPLIES_DB_PORT="$DB_PORT" \
+            --from-literal=SUPPLIES_DB_NAME="$DB_NAME" \
+            --from-literal=SUPPLIES_DB_USER="$DB_USER" \
+            --from-literal=SUPPLIES_DB_PASSWORD="$DB_PASSWORD" \
+            --from-file=SUPPLIES_SERVICE_SECRET="$AUTH_DIR/service-secret" \
+            --from-file=publicKey.pem="$AUTH_DIR/publicKey.pem" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Apply manifests
+        run: |
+          kubectl apply -f "$RUNNER_TEMP/manifests.yaml"
+          kubectl rollout status deployment/mekano-supplies-service --namespace "$K8S_NAMESPACE" --timeout=300s
