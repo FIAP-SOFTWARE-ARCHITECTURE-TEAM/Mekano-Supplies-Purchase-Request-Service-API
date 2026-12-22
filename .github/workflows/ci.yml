@@ -62,10 +62,23 @@ jobs:
       - name: Start Registry stack (docker compose)
         run: docker compose -f registry/docker-compose.yml up -d --build --wait
 
+      # O Supplies so valida JWT: o stub faz o papel do login do Mekano-Serverless, com
+      # par EdDSA efemero por execucao (nenhuma chave e versionada).
+      - name: Start auth stub (token EdDSA efemero)
+        run: |
+          nohup node scripts/ci/auth-stub.mjs "$RUNNER_TEMP/ci-certs" 9000 > "$RUNNER_TEMP/auth-stub.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            test -f "$RUNNER_TEMP/ci-certs/publicKey.pem" && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/auth-stub.log"
+          exit 1
+
       - name: Start application stack (docker compose)
         env:
           REGISTRY_URL: http://host.docker.internal:8081
-        run: docker compose up -d --build --wait
+          CI_CERTS_DIR: ${{ runner.temp }}/ci-certs
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait
 
       - name: Run functional tests with Newman
         if: >
@@ -78,6 +91,9 @@ jobs:
           newman run docs/postman/Mekano-Supplies.postman_collection.json \
             --env-var "baseUrl=http://localhost:8082/api/v4" \
             --env-var "registryUrl=http://localhost:8081/api/v4" \
+            --env-var "authUrl=http://localhost:9000" \
+            --env-var "usuarioAlmoxarife=almoxarife" \
+            --env-var "usuarioAdministrador=administrador" \
             --reporters cli,junit \
             --reporter-junit-export newman/report.xml
 
