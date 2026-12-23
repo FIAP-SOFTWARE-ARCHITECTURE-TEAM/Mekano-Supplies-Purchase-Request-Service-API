@@ -15,6 +15,8 @@ public record ProblemDetail(
     private static String titleFor(int status) {
         return switch (status) {
             case 400 -> "Bad Request";
+            case 401 -> "Unauthorized";
+            case 403 -> "Forbidden";
             case 404 -> "Not Found";
             case 409 -> "Conflict";
             case 422 -> "Unprocessable Entity";

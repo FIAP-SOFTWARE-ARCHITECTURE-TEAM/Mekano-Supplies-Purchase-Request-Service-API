@@ -14,6 +14,7 @@ public interface NfEntradaEntityMapper {
     @Mapping(target = "requisicaoUuid", source = "requisicaoUuid")
     @Mapping(target = "chaveAcesso", source = "chaveAcesso")
     @Mapping(target = "valorTotal", source = "valorTotal")
+    @Mapping(target = "fornecedorNome", source = "fornecedorNome")
     @Mapping(target = "status", source = "status")
     @Mapping(target = "motivoCancelamento", source = "motivoCancelamento")
     @Mapping(target = "dataCancelamento", source = "dataCancelamento")
@@ -29,6 +30,7 @@ public interface NfEntradaEntityMapper {
                 entity.getChaveAcesso(),
                 entity.getValorTotal(),
                 entity.getRequisicaoUuid(),
+                entity.getFornecedorNome(),
                 StatusNfEntrada.valueOf(entity.getStatus()),
                 entity.getMotivoCancelamento(),
                 entity.getDataCancelamento(),

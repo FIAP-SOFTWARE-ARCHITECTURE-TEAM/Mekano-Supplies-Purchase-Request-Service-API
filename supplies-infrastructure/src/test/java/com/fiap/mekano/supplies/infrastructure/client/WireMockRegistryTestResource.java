@@ -21,6 +21,8 @@ public class WireMockRegistryTestResource implements QuarkusTestResourceLifecycl
 
         return Map.of(
                 "quarkus.rest-client.registry-api.url", server.baseUrl(),
+                "quarkus.rest-client.auth-api.url", server.baseUrl(),
+                "registry.auth.service-secret", "segredo-de-teste",
                 "quarkus.rest-client.registry-api.connect-timeout", "1000",
                 "quarkus.rest-client.registry-api.read-timeout", "500");
     }

@@ -2,6 +2,7 @@ package com.fiap.mekano.supplies.rest.api;
 
 import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
 
 @QuarkusTest
+@TestSecurity(user = "almox-1", roles = {"almoxarife"})
 @DisplayName("NfEntradaResource")
 class NfEntradaResourceTest {
 
@@ -53,7 +55,7 @@ class NfEntradaResourceTest {
 
         String nfUuid = given()
                 .contentType(ContentType.JSON)
-                .body(payload(requisicao, chave, "459.00"))
+                .body(payload(requisicao, chave, "150.00"))
                 .when()
                 .post(BASE_PATH)
                 .then()
@@ -192,7 +194,7 @@ class NfEntradaResourceTest {
         UUID requisicao = criarRequisicao("PRODUTO_RECEBIDO", 10, 5);
         String uuid = given()
                 .contentType(ContentType.JSON)
-                .body(payload(requisicao, proximaChave(), "459.00"))
+                .body(payload(requisicao, proximaChave(), "150.00"))
                 .when().post(BASE_PATH).then().statusCode(201).extract().path("uuid");
 
         given()
@@ -263,6 +265,75 @@ class NfEntradaResourceTest {
                 .statusCode(409);
     }
 
+    @Test
+    @DisplayName("RN-044: NF sobre requisicao COMPRA_APROVADA leva a requisicao a PRODUTO_RECEBIDO")
+    void registrarSobreRequisicaoAprovada() throws Exception {
+        UUID requisicao = criarRequisicao("COMPRA_APROVADA", 2);
+
+        given().contentType(ContentType.JSON).body(payload(requisicao, proximaChave(), "20.00"))
+                .when().post(BASE_PATH).then().statusCode(201).body("status", equalTo("ATIVA"));
+
+        assertThat(statusRequisicao(requisicao)).isEqualTo("PRODUTO_RECEBIDO");
+        assertThat(saldo(PECA_A)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("RN-041: total diferente da soma dos itens retorna 400 (ERR-011) sem creditar")
+    void registrarTotalDivergente() throws Exception {
+        UUID requisicao = criarRequisicao("COMPRA_APROVADA", 2);
+
+        given().contentType(ContentType.JSON).body(payload(requisicao, proximaChave(), "21.00"))
+                .when().post(BASE_PATH).then().statusCode(400)
+                .contentType(containsString("application/problem+json"));
+
+        assertThat(saldo(PECA_A)).isZero();
+        assertThat(statusRequisicao(requisicao)).isEqualTo("COMPRA_APROVADA");
+    }
+
+    @Test
+    @DisplayName("RN-041: fornecedor ausente retorna 400")
+    void registrarSemFornecedor() {
+        UUID requisicao = criarRequisicao("COMPRA_APROVADA", 2);
+
+        given().contentType(ContentType.JSON)
+                .body(payload(requisicao, proximaChave(), "20.00").replaceAll("\"fornecedorNome\": \"[^\"]*\"", "\"fornecedorNome\": \"\""))
+                .when().post(BASE_PATH).then().statusCode(400);
+    }
+
+    @Test
+    @DisplayName("RN-040: segunda NF ativa para a mesma requisicao retorna 409 (ERR-063); apos cancelar aceita nova")
+    void segundaNotaAtiva() {
+        UUID requisicao = criarRequisicao("COMPRA_APROVADA", 1);
+        String primeira = given().contentType(ContentType.JSON).body(payload(requisicao, proximaChave(), "10.00"))
+                .when().post(BASE_PATH).then().statusCode(201).extract().path("uuid");
+
+        given().contentType(ContentType.JSON).body(payload(requisicao, proximaChave(), "10.00"))
+                .when().post(BASE_PATH).then().statusCode(409)
+                .contentType(containsString("application/problem+json"));
+
+        given().contentType(ContentType.JSON).body("{\"motivo\":\"Duplicidade\"}")
+                .when().post(BASE_PATH + "/" + primeira + "/cancelar").then().statusCode(200);
+
+        given().contentType(ContentType.JSON).body(payload(requisicao, proximaChave(), "10.00"))
+                .when().post(BASE_PATH).then().statusCode(201);
+    }
+
+    @Test
+    @DisplayName("RN-042: cancelar com parte do saldo ja reservada deixaria o disponivel negativo: 409 (ERR-064)")
+    void cancelaDeixandoDisponivelNegativo() throws Exception {
+        UUID requisicao = criarRequisicao("COMPRA_APROVADA", 10);
+        String uuid = given().contentType(ContentType.JSON).body(payload(requisicao, proximaChave(), "100.00"))
+                .when().post(BASE_PATH).then().statusCode(201).extract().path("uuid");
+        executar("update estoque set saldo_reservado = 5 where peca_uuid = ?", PECA_A);
+
+        given().contentType(ContentType.JSON).body("{\"motivo\":\"Estorno\"}")
+                .when().post(BASE_PATH + "/" + uuid + "/cancelar")
+                .then().statusCode(409).contentType(containsString("application/problem+json"));
+
+        assertThat(saldo(PECA_A)).isEqualTo(10);
+        assertThat(statusNf(UUID.fromString(uuid))).isEqualTo("ATIVA");
+    }
+
     private static String proximaChave() {
         return "%044d".formatted(CHAVE_SEQ.getAndIncrement());
     }
@@ -272,7 +343,8 @@ class NfEntradaResourceTest {
                 {
                   "requisicaoUuid": "%s",
                   "chaveAcesso": "%s",
-                  "valorTotal": %s
+                  "valorTotal": %s,
+                  "fornecedorNome": "Auto Pecas Ltda"
                 }
                 """.formatted(requisicao, chave, valor);
     }
@@ -316,6 +388,17 @@ class NfEntradaResourceTest {
             statement.setObject(1, pecaUuid);
             try (ResultSet result = statement.executeQuery()) {
                 return result.next() ? result.getLong(1) : 0L;
+            }
+        }
+    }
+
+    private String statusRequisicao(UUID uuid) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "select status from requisicoes_compra where uuid = ?")) {
+            statement.setObject(1, uuid);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getString(1) : null;
             }
         }
     }

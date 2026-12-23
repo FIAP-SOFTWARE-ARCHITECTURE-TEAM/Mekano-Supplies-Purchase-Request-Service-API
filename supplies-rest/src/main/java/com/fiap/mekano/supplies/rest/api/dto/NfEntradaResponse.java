@@ -10,6 +10,7 @@ public record NfEntradaResponse(
         UUID requisicaoUuid,
         String chaveAcesso,
         BigDecimal valorTotal,
+        String fornecedorNome,
         String status,
         String motivoCancelamento,
         LocalDateTime dataCancelamento,

@@ -9,3 +9,12 @@ k8s_service_account_name = "mekano-supplies-service"
 
 database_state_bucket = "mekano-terraform-state-us-east-1"
 database_state_key    = "services/supplies-service/prod/database/terraform.tfstate"
+
+# Mensageria (Saga RN-049)
+sqs_inbound_queue_name    = "supplies-os-events"
+os_events_sns_topic_name  = "os-events"
+os_inbound_sqs_queue_name = "os-inbound"
+sns_filter_event_types    = ["ReservaPecasSolicitada", "OSFinalizada", "OSCancelada", "OsTransitioned"]
+
+# Opcional: secret do token de serviço do Registry (A3)
+# registry_service_secret_arn = "arn:aws:secretsmanager:us-east-1:<conta>:secret:..."

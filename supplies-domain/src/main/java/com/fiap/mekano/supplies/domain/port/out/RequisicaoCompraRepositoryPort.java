@@ -15,4 +15,7 @@ public interface RequisicaoCompraRepositoryPort {
     List<RequisicaoCompra> findAll(RequisicaoCompraFiltro filtro, int page, int size);
 
     long count(RequisicaoCompraFiltro filtro);
+
+    /** Existe requisicao ESTOQUE_MINIMO pendente (ABERTA ou ENVIADA) com item desta peca (RN-038). */
+    boolean existePendenteEstoqueMinimo(UUID pecaUuid);
 }

@@ -209,13 +209,18 @@ class RequisicaoCompraServiceTest {
     }
 
     @Test
-    @DisplayName("recebe requisicao ENVIADA/COMPRA_APROVADA e rejeita status invalido")
+    @DisplayName("recebe requisicao COMPRA_APROVADA e rejeita ABERTA e ENVIADA (RN-044)")
     void recebeRequisicao() {
-        RequisicaoCompra enviada = requisicao(StatusRequisicao.ENVIADA);
-        when(repository.findById(enviada.getId())).thenReturn(Optional.of(enviada));
+        RequisicaoCompra aprovada = requisicao(StatusRequisicao.COMPRA_APROVADA);
+        when(repository.findById(aprovada.getId())).thenReturn(Optional.of(aprovada));
         when(repository.save(any(RequisicaoCompra.class))).thenAnswer(call -> call.getArgument(0));
 
-        assertThat(service.receber(enviada.getId()).getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
+        assertThat(service.receber(aprovada.getId()).getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
+
+        RequisicaoCompra enviada = requisicao(StatusRequisicao.ENVIADA);
+        when(repository.findById(enviada.getId())).thenReturn(Optional.of(enviada));
+        assertThat(catchThrowableOfType(() -> service.receber(enviada.getId()), AppException.class).getStatus())
+                .isEqualTo(409);
 
         RequisicaoCompra aberta = requisicao(StatusRequisicao.ABERTA);
         when(repository.findById(aberta.getId())).thenReturn(Optional.of(aberta));
@@ -238,6 +243,58 @@ class RequisicaoCompraServiceTest {
         when(repository.findById(ordemServico.getId())).thenReturn(Optional.of(ordemServico));
         AppException ex = catchThrowableOfType(() -> service.cancelar(ordemServico.getId()), AppException.class);
         assertThat(ex.getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("RN-060: aprova requisicao pendente registrando o aprovador")
+    void aprovaRequisicao() {
+        RequisicaoCompra enviada = requisicao(StatusRequisicao.ENVIADA);
+        when(repository.findById(enviada.getId())).thenReturn(Optional.of(enviada));
+        when(repository.save(any(RequisicaoCompra.class))).thenAnswer(call -> call.getArgument(0));
+
+        RequisicaoCompra aprovada = service.aprovar(enviada.getId(), "admin-1");
+
+        assertThat(aprovada.getStatus()).isEqualTo(StatusRequisicao.COMPRA_APROVADA);
+        assertThat(aprovada.getAprovadoPor()).isEqualTo("admin-1");
+    }
+
+    @Test
+    @DisplayName("RN-060: aprovar requisicao nao pendente responde 409 e inexistente 404")
+    void aprovaInvalida() {
+        RequisicaoCompra cancelada = requisicao(StatusRequisicao.CANCELADA);
+        when(repository.findById(cancelada.getId())).thenReturn(Optional.of(cancelada));
+        UUID inexistente = UUID.randomUUID();
+        when(repository.findById(inexistente)).thenReturn(Optional.empty());
+
+        assertThat(catchThrowableOfType(() -> service.aprovar(cancelada.getId(), "adm"), AppException.class)
+                .getStatus()).isEqualTo(409);
+        assertThat(catchThrowableOfType(() -> service.aprovar(inexistente, "adm"), AppException.class)
+                .getStatus()).isEqualTo(404);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("RN-045: mais de 100 itens responde 400 antes de consultar o Registry")
+    void rejeitaMaisDe100Itens() {
+        var itens = java.util.stream.IntStream.range(0, 101)
+                .mapToObj(i -> new ItemRequisicaoCompraCommand(UUID.randomUUID(), 1L)).toList();
+
+        AppException ex = catchThrowableOfType(
+                () -> service.criar(new CreateRequisicaoCompraCommand(itens, null)), AppException.class);
+
+        assertThat(ex.getStatus()).isEqualTo(400);
+        verifyNoInteractions(pecaCatalog);
+    }
+
+    @Test
+    @DisplayName("RN-038: requisicao manual de peca com requisicao de minimo pendente responde 409 (ERR-069)")
+    void rejeitaMinimoPendente() {
+        when(repository.existePendenteEstoqueMinimo(PECA_A)).thenReturn(true);
+
+        AppException ex = catchThrowableOfType(() -> service.criar(command(PECA_A)), AppException.class);
+
+        assertThat(ex.getStatus()).isEqualTo(409);
+        verify(repository, never()).save(any());
     }
 
     private static RequisicaoCompra requisicao(StatusRequisicao status) {

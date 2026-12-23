@@ -36,8 +36,6 @@ resource "aws_iam_role" "supplies_service" {
   }
 }
 
-# O Supplies não publica nem consome eventos: a única permissão AWS de runtime
-# necessária nesta etapa é ler as credenciais do próprio banco.
 data "aws_iam_policy_document" "supplies_db_secret" {
   statement {
     sid       = "AllowReadSuppliesDbSecret"
@@ -45,10 +43,59 @@ data "aws_iam_policy_document" "supplies_db_secret" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [data.terraform_remote_state.database.outputs.db_secret_arn]
   }
+
+  dynamic "statement" {
+    for_each = var.registry_service_secret_arn == "" ? [] : [var.registry_service_secret_arn]
+    content {
+      sid       = "AllowReadRegistryServiceSecret"
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [statement.value]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "supplies_db_secret" {
   name   = "${local.name_prefix}-db-secret-policy"
   role   = aws_iam_role.supplies_service.id
   policy = data.aws_iam_policy_document.supplies_db_secret.json
+}
+
+# Saga coreografada (RN-049): consome a fila própria (e DLQ) e publica na fila de entrada da OS.
+data "aws_iam_policy_document" "supplies_messaging" {
+  statement {
+    sid    = "AllowConsumeSuppliesOsEventsQueue"
+    effect = "Allow"
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:GetQueueAttributes",
+      "sqs:ChangeMessageVisibility"
+    ]
+    resources = [
+      aws_sqs_queue.supplies_os_events.arn,
+      aws_sqs_queue.supplies_os_events_dlq.arn
+    ]
+  }
+
+  # SuppliesSqsConsumer.enviarADlq faz sqs:SendMessage direto na DLQ.
+  statement {
+    sid       = "AllowSendSuppliesDlq"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.supplies_os_events_dlq.arn]
+  }
+
+  statement {
+    sid       = "AllowSendOsInboundQueue"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [data.aws_sqs_queue.os_inbound.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "supplies_messaging" {
+  name   = "${local.name_prefix}-messaging-policy"
+  role   = aws_iam_role.supplies_service.id
+  policy = data.aws_iam_policy_document.supplies_messaging.json
 }

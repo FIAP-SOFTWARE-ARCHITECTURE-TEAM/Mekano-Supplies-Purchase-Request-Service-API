@@ -16,5 +16,7 @@ public interface NfEntradaRepositoryPort {
 
     List<NfEntrada> findAll(NfEntradaFiltro filtro, int page, int size);
 
+    boolean existeAtivaPorRequisicao(java.util.UUID requisicaoUuid);
+
     long count(NfEntradaFiltro filtro);
 }

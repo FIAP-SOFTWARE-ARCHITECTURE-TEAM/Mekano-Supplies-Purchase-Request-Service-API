@@ -64,11 +64,11 @@ class EstoqueRepositoryImplTest {
     }
 
     @Test
-    @DisplayName("findAbaixoMinimo considera disponivel e ignora pecas sem minimo ou suficientes")
+    @DisplayName("findAbaixoMinimo considera disponivel e so estritamente abaixo (ADR-014), ignora sem minimo, minimo zero, igual e suficientes")
     void listaAbaixoMinimo() {
         Estoque abaixo = repository.findOrCreateAndLock(PECA_A);
         repository.save(Estoque.reconstitute(
-                abaixo.getId(), PECA_A, 5, 2, 3L, 0, abaixo.getCreatedAt(), null));
+                abaixo.getId(), PECA_A, 5, 3, 3L, 0, abaixo.getCreatedAt(), null));
 
         Estoque semMinimo = repository.findOrCreateAndLock(PECA_B);
         repository.save(Estoque.reconstitute(
@@ -78,6 +78,15 @@ class EstoqueRepositoryImplTest {
         Estoque suficiente = repository.findOrCreateAndLock(pecaSuficiente);
         repository.save(Estoque.reconstitute(
                 suficiente.getId(), pecaSuficiente, 10, 2, 5L, 0, suficiente.getCreatedAt(), null));
+
+        UUID pecaIgual = UUID.fromString("88888888-8888-8888-8888-888888888888");
+        Estoque igual = repository.findOrCreateAndLock(pecaIgual);
+        repository.save(Estoque.reconstitute(
+                igual.getId(), pecaIgual, 5, 0, 5L, 0, igual.getCreatedAt(), null));
+        UUID pecaMinimoZero = UUID.fromString("99999999-9999-9999-9999-999999999999");
+        Estoque minimoZero = repository.findOrCreateAndLock(pecaMinimoZero);
+        repository.save(Estoque.reconstitute(
+                minimoZero.getId(), pecaMinimoZero, 0, 4, 0L, 0, minimoZero.getCreatedAt(), null));
 
         assertThat(repository.findAbaixoMinimo(0, 20))
                 .extracting(Estoque::getPecaUuid)

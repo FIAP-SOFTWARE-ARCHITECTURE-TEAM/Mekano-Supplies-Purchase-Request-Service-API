@@ -187,6 +187,50 @@ class RequisicaoCompraRepositoryImplTest {
         assertThat(porPeca).isEqualTo(1);
     }
 
+    @Test
+    @TestTransaction
+    @DisplayName("persiste e recupera OS, peca, aprovador e data de aprovacao")
+    void persisteCamposNovos() {
+        UUID os = UUID.randomUUID();
+        RequisicaoCompra salva = repository.save(
+                RequisicaoCompra.criarPorOrdemServico(List.of(item(PECA_A, 2L)), os, "OS sem saldo"));
+
+        RequisicaoCompra aprovada = repository.save(salva.aprovar("admin-1"));
+        RequisicaoCompra lida = repository.findById(aprovada.getId()).orElseThrow();
+
+        assertThat(lida.getOsUuid()).isEqualTo(os);
+        assertThat(lida.getStatus()).isEqualTo(StatusRequisicao.COMPRA_APROVADA);
+        assertThat(lida.getAprovadoPor()).isEqualTo("admin-1");
+        assertThat(lida.getAprovadoEm()).isNotNull();
+    }
+
+    @Test
+    @TestTransaction
+    @DisplayName("existePendenteEstoqueMinimo so conta ABERTA e ENVIADA de ESTOQUE_MINIMO da peca")
+    void existePendenteEstoqueMinimo() {
+        assertThat(repository.existePendenteEstoqueMinimo(PECA_A)).isFalse();
+
+        RequisicaoCompra aberta = repository.save(RequisicaoCompra.criar(List.of(item(PECA_A, 5L)), null));
+        assertThat(repository.existePendenteEstoqueMinimo(PECA_A)).isTrue();
+        assertThat(repository.existePendenteEstoqueMinimo(PECA_B)).isFalse();
+
+        RequisicaoCompra enviada = repository.save(aberta.enviar());
+        assertThat(repository.existePendenteEstoqueMinimo(PECA_A)).isTrue();
+
+        repository.save(enviada.aprovar("admin"));
+        assertThat(repository.existePendenteEstoqueMinimo(PECA_A)).isFalse();
+    }
+
+    @Test
+    @TestTransaction
+    @DisplayName("requisicao ORDEM_SERVICO pendente nao conta como pendente de estoque minimo")
+    void ordemServicoNaoContaComoMinimo() {
+        repository.save(RequisicaoCompra.criarPorOrdemServico(
+                List.of(item(PECA_A, 5L)), UUID.randomUUID(), null));
+
+        assertThat(repository.existePendenteEstoqueMinimo(PECA_A)).isFalse();
+    }
+
     private static ItemRequisicaoCompra item(UUID pecaUuid, long quantidade) {
         return ItemRequisicaoCompra.criar(
                 pecaUuid, "PEA-001", "Filtro de Oleo", quantidade, new BigDecimal("45.90"));

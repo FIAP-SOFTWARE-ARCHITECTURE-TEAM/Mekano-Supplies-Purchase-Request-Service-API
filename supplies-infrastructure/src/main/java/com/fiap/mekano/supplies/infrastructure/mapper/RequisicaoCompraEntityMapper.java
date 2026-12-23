@@ -18,6 +18,10 @@ public interface RequisicaoCompraEntityMapper {
     @Mapping(target = "status", source = "status")
     @Mapping(target = "motivo", source = "motivo")
     @Mapping(target = "observacao", source = "observacao")
+    @Mapping(target = "osUuid", source = "osUuid")
+    @Mapping(target = "pecaUuid", source = "pecaUuid")
+    @Mapping(target = "aprovadoPor", source = "aprovadoPor")
+    @Mapping(target = "aprovadoEm", source = "aprovadoEm")
     @Mapping(target = "createdAt", source = "createdAt")
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
@@ -31,6 +35,10 @@ public interface RequisicaoCompraEntityMapper {
                 StatusRequisicao.valueOf(entity.getStatus()),
                 MotivoRequisicao.valueOf(entity.getMotivo()),
                 entity.getObservacao(),
+                entity.getOsUuid(),
+                entity.getPecaUuid(),
+                entity.getAprovadoPor(),
+                entity.getAprovadoEm(),
                 entity.getCreatedAt());
     }
 }

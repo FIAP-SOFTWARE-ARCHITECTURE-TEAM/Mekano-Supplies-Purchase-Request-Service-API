@@ -9,6 +9,8 @@ import com.fiap.mekano.supplies.rest.api.exception.ProblemDetail;
 import com.fiap.mekano.supplies.rest.api.mapper.EstoqueDtoMapper;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import com.fiap.mekano.supplies.rest.api.security.Perfis;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.validation.Valid;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
@@ -43,8 +45,8 @@ public class EstoqueResource {
         this.mapper = mapper;
     }
 
-    // TODO: habilitar autenticacao entre servicos
-    // @RolesAllowed("service:estoque")
+    // RN-037 (CR-007): uso operacional do almoxarife; o administrador NAO herda a baixa manual.
+    @RolesAllowed(Perfis.ALMOXARIFE)
     @POST
     @Path("/movimentos")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -67,8 +69,8 @@ public class EstoqueResource {
         return Response.status(status).entity(mapper.toMovementResponse(result)).build();
     }
 
-    // TODO: habilitar autenticacao entre servicos
-    // @RolesAllowed("service:estoque")
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR, Perfis.SERVICE_OS, Perfis.SERVICE_EXECUTION,
+            Perfis.SERVICE_BILLING, Perfis.SERVICE_REGISTRY, Perfis.SERVICE_SUPPLIES, Perfis.SERVICE_ESTOQUE})
     @GET
     @Path("/{pecaUuid}")
     @Operation(summary = "Consultar saldo de uma peca")
@@ -79,8 +81,8 @@ public class EstoqueResource {
         return mapper.toResponse(service.buscar(pecaUuid));
     }
 
-    // TODO: habilitar autenticacao entre servicos
-    // @RolesAllowed("service:estoque")
+    @RolesAllowed({Perfis.ALMOXARIFE, Perfis.ADMINISTRADOR, Perfis.SERVICE_OS, Perfis.SERVICE_EXECUTION,
+            Perfis.SERVICE_BILLING, Perfis.SERVICE_REGISTRY, Perfis.SERVICE_SUPPLIES, Perfis.SERVICE_ESTOQUE})
     @GET
     @Path("/abaixo-minimo")
     @Operation(summary = "Listar estoque disponivel abaixo do minimo")

@@ -13,6 +13,7 @@ import com.fiap.mekano.supplies.domain.model.TipoMovimentoEstoque;
 import com.fiap.mekano.supplies.domain.port.in.CreateNfEntradaCommand;
 import com.fiap.mekano.supplies.domain.port.in.EstoqueServicePort;
 import com.fiap.mekano.supplies.domain.port.in.MovimentarEstoqueCommand;
+import com.fiap.mekano.supplies.domain.port.in.MovimentoEstoqueResult;
 import com.fiap.mekano.supplies.domain.port.out.MovimentoEstoqueRepositoryPort;
 import com.fiap.mekano.supplies.domain.port.out.NfEntradaFiltro;
 import com.fiap.mekano.supplies.domain.port.out.NfEntradaRepositoryPort;
@@ -66,18 +67,21 @@ class NfEntradaServiceTest {
     @Test
     @DisplayName("registra NF e credita estoque com chaves de idempotencia por item")
     void registrarCreditaEstoque() {
-        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
+        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoAprovada()));
         when(nfRepository.findByChaveAcesso(CHAVE)).thenReturn(Optional.empty());
         when(nfRepository.save(any(NfEntrada.class))).thenAnswer(inv -> inv.getArgument(0));
         when(movimentoRepository.findByReferenciaUuid(any())).thenReturn(List.of());
 
-        var resultado = service.registrar(command(CHAVE, "459.00"));
+        var resultado = service.registrar(command(CHAVE, "621.50"));
 
         assertThat(resultado.nfEntrada().getStatus()).isEqualTo(StatusNfEntrada.ATIVA);
         assertThat(resultado.itens()).hasSize(2);
+        ArgumentCaptor<RequisicaoCompra> requisicaoSalva = ArgumentCaptor.forClass(RequisicaoCompra.class);
+        verify(requisicaoRepository).save(requisicaoSalva.capture());
+        assertThat(requisicaoSalva.getValue().getStatus()).isEqualTo(StatusRequisicao.PRODUTO_RECEBIDO);
 
         ArgumentCaptor<MovimentarEstoqueCommand> captor = ArgumentCaptor.forClass(MovimentarEstoqueCommand.class);
-        verify(estoqueService, times(2)).movimentar(captor.capture());
+        verify(estoqueService, times(2)).aplicarMovimento(captor.capture());
         List<MovimentarEstoqueCommand> movimentos = captor.getAllValues();
 
         assertThat(movimentos).extracting(MovimentarEstoqueCommand::tipo)
@@ -98,7 +102,7 @@ class NfEntradaServiceTest {
         when(nfRepository.findByChaveAcesso(CHAVE)).thenReturn(Optional.of(nfAtiva()));
 
         AppException ex = catchThrowableOfType(
-                () -> service.registrar(command(CHAVE, "459.00")), AppException.class);
+                () -> service.registrar(command(CHAVE, "621.50")), AppException.class);
 
         assertThat(ex.getStatus()).isEqualTo(409);
         verify(nfRepository, never()).save(any());
@@ -111,7 +115,7 @@ class NfEntradaServiceTest {
         when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoAberta()));
 
         AppException ex = catchThrowableOfType(
-                () -> service.registrar(command(CHAVE, "459.00")), AppException.class);
+                () -> service.registrar(command(CHAVE, "621.50")), AppException.class);
 
         assertThat(ex.getStatus()).isEqualTo(409);
         verify(nfRepository, never()).save(any());
@@ -122,7 +126,7 @@ class NfEntradaServiceTest {
     @DisplayName("retorna 400 para chave invalida e valor menor ou igual a zero")
     void registraDadosInvalidos() {
         AppException chave = catchThrowableOfType(
-                () -> service.registrar(command("123", "459.00")), AppException.class);
+                () -> service.registrar(command("123", "621.50")), AppException.class);
         AppException valor = catchThrowableOfType(
                 () -> service.registrar(command(CHAVE, "0")), AppException.class);
 
@@ -137,7 +141,7 @@ class NfEntradaServiceTest {
         when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.empty());
 
         AppException ex = catchThrowableOfType(
-                () -> service.registrar(command(CHAVE, "459.00")), AppException.class);
+                () -> service.registrar(command(CHAVE, "621.50")), AppException.class);
 
         assertThat(ex.getStatus()).isEqualTo(404);
         verify(nfRepository, never()).save(any());
@@ -151,6 +155,7 @@ class NfEntradaServiceTest {
         when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
         when(nfRepository.save(any(NfEntrada.class))).thenAnswer(inv -> inv.getArgument(0));
         when(movimentoRepository.findByReferenciaUuid(nf.getId())).thenReturn(List.of(movimentoEstorno(nf)));
+        when(estoqueService.aplicarMovimento(any(MovimentarEstoqueCommand.class))).thenReturn(resultadoComSaldo(5, 0));
 
         var resultado = service.cancelar(nf.getId(), "Nota emitida em duplicidade");
 
@@ -158,7 +163,7 @@ class NfEntradaServiceTest {
         assertThat(resultado.movimentos()).hasSize(1);
 
         ArgumentCaptor<MovimentarEstoqueCommand> captor = ArgumentCaptor.forClass(MovimentarEstoqueCommand.class);
-        verify(estoqueService, times(2)).movimentar(captor.capture());
+        verify(estoqueService, times(2)).aplicarMovimento(captor.capture());
         assertThat(captor.getAllValues()).extracting(MovimentarEstoqueCommand::tipo)
                 .containsExactly(TipoMovimentoEstoque.DEBITO, TipoMovimentoEstoque.DEBITO);
         assertThat(captor.getAllValues()).extracting(MovimentarEstoqueCommand::origem)
@@ -177,7 +182,7 @@ class NfEntradaServiceTest {
         NfEntrada nf = nfAtiva();
         when(nfRepository.findById(nf.getId())).thenReturn(Optional.of(nf));
         when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
-        when(estoqueService.movimentar(any(MovimentarEstoqueCommand.class)))
+        when(estoqueService.aplicarMovimento(any(MovimentarEstoqueCommand.class)))
                 .thenThrow(new AppException(409, "Saldo insuficiente"));
 
         AppException ex = catchThrowableOfType(
@@ -245,17 +250,104 @@ class NfEntradaServiceTest {
         assertThat(resultado.movimentos()).hasSize(1);
     }
 
+    @Test
+    @DisplayName("RN-041: total diferente da soma de quantidade x valor unitario responde 400 (ERR-011)")
+    void registraTotalDivergente() {
+        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoAprovada()));
+
+        AppException ex = catchThrowableOfType(
+                () -> service.registrar(command(CHAVE, "459.00")), AppException.class);
+
+        assertThat(ex.getStatus()).isEqualTo(400);
+        assertThat(ex.getMessage()).contains("não confere com a soma dos itens");
+        verify(nfRepository, never()).save(any());
+        verifyNoInteractions(estoqueService);
+    }
+
+    @Test
+    @DisplayName("RN-040: segunda NF ativa para a mesma requisicao responde 409 e nao credita de novo (ERR-063)")
+    void registraSegundaNotaAtiva() {
+        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
+        when(nfRepository.existeAtivaPorRequisicao(REQUISICAO_UUID)).thenReturn(true);
+
+        AppException ex = catchThrowableOfType(
+                () -> service.registrar(command(CHAVE, "621.50")), AppException.class);
+
+        assertThat(ex.getStatus()).isEqualTo(409);
+        assertThat(ex.getMessage()).contains("já tem nota fiscal ativa");
+        verify(nfRepository, never()).save(any());
+        verifyNoInteractions(estoqueService);
+    }
+
+    @Test
+    @DisplayName("RN-040: apos cancelar a nota anterior a requisicao recebida aceita nova nota")
+    void registraNovaNotaAposCancelamento() {
+        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
+        when(nfRepository.existeAtivaPorRequisicao(REQUISICAO_UUID)).thenReturn(false);
+        when(nfRepository.findByChaveAcesso(CHAVE)).thenReturn(Optional.empty());
+        when(nfRepository.save(any(NfEntrada.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var resultado = service.registrar(command(CHAVE, "621.50"));
+
+        assertThat(resultado.nfEntrada().getStatus()).isEqualTo(StatusNfEntrada.ATIVA);
+        verify(estoqueService, times(2)).aplicarMovimento(any(MovimentarEstoqueCommand.class));
+        verify(requisicaoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("RN-042: cancelamento que deixaria o disponivel negativo responde 409 e nada e persistido (ERR-064)")
+    void cancelaDeixandoDisponivelNegativo() {
+        NfEntrada nf = nfAtiva();
+        when(nfRepository.findById(nf.getId())).thenReturn(Optional.of(nf));
+        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
+        when(estoqueService.aplicarMovimento(any(MovimentarEstoqueCommand.class))).thenReturn(resultadoComSaldo(1, 3));
+
+        AppException ex = catchThrowableOfType(
+                () -> service.cancelar(nf.getId(), "Estorno"), AppException.class);
+
+        assertThat(ex.getStatus()).isEqualTo(409);
+        assertThat(ex.getMessage()).contains("estoque disponível ficaria negativo");
+        verify(nfRepository, never()).save(any());
+        verify(estoqueService, never()).reavaliarMinimo(any());
+    }
+
+    @Test
+    @DisplayName("cancelar reavalia o estoque minimo das pecas estornadas ao final")
+    void cancelaReavaliaMinimo() {
+        NfEntrada nf = nfAtiva();
+        when(nfRepository.findById(nf.getId())).thenReturn(Optional.of(nf));
+        when(requisicaoRepository.findById(REQUISICAO_UUID)).thenReturn(Optional.of(requisicaoRecebida()));
+        when(nfRepository.save(any(NfEntrada.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(estoqueService.aplicarMovimento(any(MovimentarEstoqueCommand.class))).thenReturn(resultadoComSaldo(5, 0));
+
+        service.cancelar(nf.getId(), "Duplicidade");
+
+        verify(estoqueService).reavaliarMinimo(List.of(PECA_A, PECA_B));
+    }
+
+    private static MovimentoEstoqueResult resultadoComSaldo(long saldoAtual, long saldoReservado) {
+        return new MovimentoEstoqueResult(MovimentoEstoque.criar(
+                PECA_A, TipoMovimentoEstoque.DEBITO, 1L, saldoAtual, saldoReservado,
+                OrigemMovimentoEstoque.NF_ENTRADA_CANCELAMENTO, UUID.randomUUID(), "k-" + UUID.randomUUID()), false);
+    }
+
     private static CreateNfEntradaCommand command(String chave, String valor) {
-        return new CreateNfEntradaCommand(REQUISICAO_UUID, chave, new BigDecimal(valor));
+        return new CreateNfEntradaCommand(REQUISICAO_UUID, chave, new BigDecimal(valor), "Auto Pecas Ltda");
     }
 
     private static NfEntrada nfAtiva() {
-        return NfEntrada.criar(CHAVE, new BigDecimal("459.00"), REQUISICAO_UUID);
+        return NfEntrada.criar(CHAVE, new BigDecimal("621.50"), REQUISICAO_UUID, "Auto Pecas Ltda");
     }
 
     private static RequisicaoCompra requisicaoRecebida() {
         return RequisicaoCompra.reconstitute(
                 REQUISICAO_UUID, itens(), StatusRequisicao.PRODUTO_RECEBIDO,
+                MotivoRequisicao.ESTOQUE_MINIMO, null, LocalDateTime.now());
+    }
+
+    private static RequisicaoCompra requisicaoAprovada() {
+        return RequisicaoCompra.reconstitute(
+                REQUISICAO_UUID, itens(), StatusRequisicao.COMPRA_APROVADA,
                 MotivoRequisicao.ESTOQUE_MINIMO, null, LocalDateTime.now());
     }
 

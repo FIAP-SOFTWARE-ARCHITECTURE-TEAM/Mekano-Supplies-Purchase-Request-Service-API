@@ -1,337 +1,150 @@
 # Mekano Supplies Purchase Request Service API
 
-API de **estoque, requisição de compra e NF de entrada** do projeto **Mekano** — **Sprint 5**.
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API&metric=alert_status)](https://sonarcloud.io/summary/overall?id=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API) [![Cobertura](https://sonarcloud.io/api/project_badges/measure?project=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API&metric=coverage)](https://sonarcloud.io/summary/overall?id=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API)
 
-> **Status atual:** features das Sprints 1–4 implementadas. Requisições, transições,
-> movimentos idempotentes, consulta de estoque e NF de entrada com crédito/estorno
-> estão implementados. A Sprint 5 cobre testes e Postman.
+Serviço de **estoque, requisição de compra e nota fiscal de entrada**: saldo, reserva, baixa, estoque mínimo e aprovação de compras. O catálogo de peças é do Registry.
 
-> **Prefixo de todos os endpoints:** `/api/v4`
->
-> Exemplo: `GET http://localhost:8082/api/v4/requisicoes-compra`
+**Banco: PostgreSQL (relacional, próprio).** O saldo precisa de atomicidade (tudo ou nada na reserva), lock por linha, ledger idempotente e crédito da nota fiscal na mesma transação.
 
----
+Stack: Java 17, Quarkus 3.36, Maven multi-módulo, Flyway.
 
-## 1. O que este serviço faz
+## Arquitetura do produto
 
-O Supplies é o serviço de **suprimentos e inventário** do Mekano. Ele é responsável por:
+```mermaid
+flowchart LR
+    U["Cliente e equipe"] -->|login| SLS["Serverless: login JWT"]
+    SLS -->|REST interno| REG["Registry<br/>PostgreSQL"]
+    U -->|REST com JWT| OS["OS<br/>PostgreSQL"]
+    U -->|REST com JWT| BIL["Billing<br/>PostgreSQL"]
+    U -->|REST com JWT| EXE["Execution<br/>DynamoDB"]
+    U -->|REST com JWT| REG
+    U -->|REST com JWT| SUP["Supplies<br/>PostgreSQL"]
+    OS -->|"SNS os-events.fifo"| BIL
+    OS -->|"SNS os-events.fifo"| EXE
+    OS -->|"SNS os-events.fifo"| SUP
+    BIL -->|"SQS os-inbound.fifo"| OS
+    EXE -->|"SQS os-inbound.fifo"| OS
+    SUP -->|"SQS os-inbound.fifo"| OS
+    OS -->|REST| REG
+    SUP -->|REST| REG
+    BIL -->|REST| REG
+    BIL -->|REST| OS
+    EXE -->|REST| OS
+    BIL <-->|"pagamento e webhook"| MP["Mercado Pago"]
+    BIL -->|avisos| WA["Evolution API (WhatsApp)"]
+    classDef atual fill:#ffd54f,stroke:#e65100,stroke-width:3px,color:#000
+    class SUP atual
+```
 
-- **Estoque** de peças/insumos:
-  - saldo atual;
-  - saldo reservado;
-  - estoque mínimo;
-  - movimentos (`CREDITO`, `DEBITO`, `RESERVA`, `LIBERACAO`, `CONSUMO`);
-  - consulta de peças abaixo do mínimo.
-- **Requisição de compra**:
-  - criar;
-  - enviar;
-  - receber;
-  - cancelar;
-  - listar;
-  - buscar.
-- **NF de entrada**:
-  - registrar;
-  - listar;
-  - buscar;
-  - cancelar (com estorno de estoque).
-- **API interna de estoque** para consumidores atuais e futuros (Ordem de Serviço e Orçamento):
-  reserva, liberação, consumo e consulta de saldo.
+## Eventos deste serviço
 
-### Estoque e ciclo da requisição
+```mermaid
+flowchart LR
+    T["SNS os-events.fifo"] -->|"ReservaPecasSolicitada, OSFinalizada, OSCancelada, OsTransitioned"| Q["SQS supplies-os-events.fifo"]
+    Q --> SUP["Supplies"]
+    SUP -->|ReservaPecasRecusada| IN["SQS os-inbound.fifo (OS)"]
+    SUP -->|"POST /internal/pecas/batch"| REG["Registry"]
+```
 
-- Movimentos `CREDITO`, `DEBITO`, `RESERVA`, `LIBERACAO` e `CONSUMO` registrados
-  em ledger com chave idempotente.
-- Débitos serializados por lock pessimista na linha do estoque.
-- A criação da requisição inicializa linhas de estoque; o recebimento não credita
-  saldo. O crédito acontece no registro da NF de entrada (já implementado).
-- Contratos: [`docs/04-contratos-api.md`](docs/04-contratos-api.md).
-- Guia de integração: [`docs/resources/EstoqueResource.md`](docs/resources/EstoqueResource.md).
+Cada evento é registrado em `processed_events` na mesma transação do estoque; a saída passa pelo outbox. Mensagem inválida vai direto à DLQ; falha de processamento volta à fila até a redrive policy levá-la à DLQ.
 
-## 2. O que este serviço NÃO faz
+## Saga coreografada
 
-- Cadastro de clientes, veículos, peças (catálogo) e serviços — pertence ao `Mekano-Registry-Service-API`;
-- Ordens de serviço, orçamentos, pagamentos, WhatsApp e autenticação.
+**Escolha:** Saga coreografada por eventos, sem orquestrador central (RN-049, ADR-010).
 
----
+**Justificativa:** os serviços ficam menos acoplados, não há um orquestrador que seja ponto único de falha e a solução reaproveita o que a OS e a Execução já usavam (outbox transacional e consumidor idempotente por `eventId`). O custo é que o fluxo fica distribuído e precisa ser rastreado pelos eventos, o que é compensado com `X-Correlation-Id` e `traceparent` propagados nas mensagens.
 
-## 3. Mudança de escopo: estoque saiu do Registry e veio para o Supplies
+| Passo | Eventos | Se falhar ou for desfeito | Quem compensa |
+|---|---|---|---|
+| 1. Abertura da OS | `OrdemDeServicoCriada` (OS) | `OSCancelada` | Execution tira a OS da fila |
+| 2. Diagnóstico e orçamento | `DiagnosticoFinalizado` (OS), `OrcamentoGerado` (Billing) | `OrcamentoReprovado` ou `OrcamentoExpirado` (72 h) | OS cancela a OS (no adendo, só descarta os itens pendentes) |
+| 3. Aprovação e reserva de peças | `OrcamentoAprovado` (Billing), `ReservaPecasSolicitada` (OS) | `ReservaPecasRecusada` (Supplies): peça inexistente ou inativa | OS volta a aguardar aprovação e publica `RefazerOrcamentoSolicitado`; Billing refaz o orçamento; Execution tira a OS da fila |
+| 4. Finalização e cobrança | `ExecucaoFinalizada` (Execution), `OSFinalizada` (OS) | `CobrancaFalhou` (Billing) | OS volta ao status anterior; Supplies desfaz a baixa; Execution reabre o reparo |
+| 5. Pagamento e entrega | `PagamentoConfirmado` (Billing) | `PagamentoEstornado` | OS bloqueia a entrega |
+| Cancelamento da OS | `OSCancelada` (OS) | etapa terminal | Supplies libera e devolve peças; Billing cancela a cobrança ou estorna; Execution encerra |
 
-No monólito, o saldo ficava na entidade `Peca`. Nesta fase, a decisão foi separar:
+**O que este serviço compensa:** se a peça não existe ou está inativa, recusa a reserva inteira (`ReservaPecasRecusada`); com falha em um item, nada fica reservado (RN-010). Em `OSCancelada` libera o reservado e devolve o consumido. Em `OsTransitioned` de `FINALIZADA` para `EM_EXECUCAO` (falha de cobrança) desfaz a baixa e volta a reservar.
 
-- **Registry** = catálogo da peça (`codigo`, `descricao`, `valorUnitario`);
-- **Supplies** = estoque (`saldo_atual`, `saldo_reservado`, `estoque_minimo`) e movimentos.
+## Executar localmente
 
-Motivos principais:
+Pré-requisitos: Java 17, Docker, Node.js e o Registry no ar (`docker compose up -d --build` no [repositório do Registry](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-Registry-Service-API)).
 
-1. A NF de entrada precisa **creditar estoque na mesma transação** em que é salva. Com o estoque no Supplies, isso é **ACID local**, sem transação distribuída, sem flag `estoque_creditado` e sem endpoint de reprocessamento.
-2. O cancelamento da NF precisa **estornar estoque localmente**, com rollback simples.
-3. A reposição por estoque mínimo e a requisição de compra ficam no mesmo serviço.
-4. O Registry permanece um CRUD de catálogo, sem acoplamento com o fluxo de compras.
+```bash
+node scripts/ci/auth-stub.mjs "$PWD/target/certs" 9000 &   # só local: emite tokens sem conferir senha
+CI_CERTS_DIR="$PWD/target/certs" docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build   # API 8082, PostgreSQL 5434
+```
 
-Consequências:
+Sem a chave pública montada (só `docker-compose.yml`), as rotas protegidas não aceitam tokens. O consumidor e o relay SQS vêm desligados (`SUPPLIES_SQS_CONSUMER_ENABLED`, `SUPPLIES_OUTBOX_RELAY_ENABLED`).
 
-- O Supplies referencia a peça por `peca_uuid` (sem FK cross-database).
-- O Supplies cria a linha de estoque sob demanda (`obterOuCriar`).
-- O catálogo é validado via `POST /api/v4/internal/pecas/batch` no Registry.
-- O seed do Registry cria o catálogo; o seed do Supplies cria o estoque inicial.
+## API
 
-Explicação completa em [`docs/adr/ADR-003-ownership-estoque.md`](docs/adr/ADR-003-ownership-estoque.md).
+Prefixo `/api/v4`.
 
----
-
-## 4. Stack
-
-| Item | Versão/uso |
+| Rotas | Perfis |
 |---|---|
-| Java | 17 |
-| Quarkus | 3.36.0 |
-| Maven | Multi-módulo (wrapper) |
-| PostgreSQL | 16 |
-| Flyway | Migrations |
-| Hibernate ORM / Panache | Persistência |
-| MapStruct | Mapeamento |
-| Lombok | Redução de boilerplate |
-| SmallRye OpenAPI | Swagger/OpenAPI |
-| MicroProfile REST Client | Integração com o Registry |
-| JUnit 5 / AssertJ / Mockito / RestAssured / WireMock | Testes |
+| `/requisicoes-compra` (criar, listar, enviar, receber, cancelar) | almoxarife, administrador |
+| `POST /requisicoes-compra/{uuid}/aprovar` | só administrador |
+| `/nf-entrada` (registrar, consultar, cancelar com estorno) | almoxarife, administrador |
+| `PUT /estoque/{pecaUuid}/minimo` | almoxarife, administrador |
+| `POST /estoque/{pecaUuid}/baixas`, `POST /internal/estoque/movimentos` | só almoxarife |
+| `GET /internal/estoque/**` | almoxarife, administrador, serviços |
 
-## 5. Arquitetura
+Swagger UI em `http://localhost:8082/q/swagger-ui` e OpenAPI em `/q/openapi`, **habilitados em todos os perfis**.
 
-```text
-supplies-rest            (Quarkus app / resources / DTOs)
-  ├── supplies-application (services / use cases)
-  ├── supplies-infrastructure (JPA / repos / mappers / migrations / client)
-  └── supplies-domain (models / VOs / ports / exceptions)
-```
-
-- Pacotes base: `com.fiap.mekano.supplies.*`
-- Prefixo REST: `quarkus.rest.path=/api/v4`
-- Banco: `mekano_supplies`
-- Porta da API: `8082`
-- Porta do PostgreSQL: `5434`
-- Dependência externa: Registry em `http://localhost:8081/api/v4`
-
-Detalhes em [`docs/01-arquitetura.md`](docs/01-arquitetura.md).
-
----
-
-## 6. Como rodar localmente
-
-### 6.1 Pré-requisitos
-
-- Java 17
-- Docker Desktop
-- Maven Wrapper (`./mvnw` / `mvnw.cmd`)
-- Registry rodando (para validação de peças)
-
-### 6.2 Subir o Registry primeiro
+No cluster, o Ingress só publica a API (não publica `/q`), então use port-forward:
 
 ```bash
-cd ../Mekano-Registry-Service-API
-docker compose up -d --build
+kubectl -n mekano port-forward svc/mekano-supplies-service 9080:80
+# http://localhost:9080/q/swagger-ui
 ```
 
-### 6.3 Subir o Supplies
+Coleção Postman: [Mekano-Supplies](docs/postman/Mekano-Supplies.postman_collection.json) (variáveis passadas como no [ci.yml](.github/workflows/ci.yml)). Contratos: [docs/04-contratos-api.md](docs/04-contratos-api.md) e [docs/resources](docs/resources).
+
+## Testes e cobertura
 
 ```bash
-docker compose up -d --build
+./mvnw -B -ntp verify   # testes com H2 e WireMock, sem Docker
 ```
 
-A API ficará disponível em:
+O gate `jacoco:check` falha o build se a cobertura de linhas de qualquer módulo ficar abaixo de **80%**. Relatórios em `supplies-*/target/site/jacoco/index.html` (não há relatório agregado).
 
-- API: `http://localhost:8082/api/v4`
-- Swagger UI: `http://localhost:8082/q/swagger-ui`
-- Health: `http://localhost:8082/q/health`
-- Métricas: `http://localhost:8082/q/metrics`
+**Evidência medida com JaCoCo em 22/12/2026** (`verify` local com sucesso: 241 testes, 0 falhas, 0 erros, 0 ignorados):
 
-### 6.4 Rodar em modo dev (Maven)
+| Escopo | Linhas | Instruções | Ramos |
+|---|---|---|---|
+| supplies-domain | **83,4%** (347/416) | 72,6% | 75,6% |
+| supplies-application | **94,7%** (466/492) | 93,6% | 82,9% |
+| supplies-infrastructure | **92,8%** (718/774) | 93,1% | 72,8% |
+| supplies-rest | **90,2%** (259/287) | 90,7% | 55,4% |
 
-```bash
-docker compose up -d supplies-db
-./mvnw quarkus:dev -pl supplies-rest -am
-```
+SonarCloud: [FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API](https://sonarcloud.io/summary/overall?id=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API). O plano Free só analisa a branch principal e os PRs voltados para ela, então os badges refletem essa branch e podem não incluir o que ainda está em PR.
 
-Windows:
+## CI/CD e deploy
 
-```powershell
-docker compose up -d supplies-db
-.\mvnw.cmd quarkus:dev -pl supplies-rest -am
-```
+- **CI** ([ci.yml](.github/workflows/ci.yml)), em push e PR para `main`: `verify`, Compose com o Registry, Newman e SonarCloud.
+- **CD** ([cd.yml](.github/workflows/cd.yml)), em push na `main` ou manual: imagem no GHCR, `terraform/app` (fila `supplies-os-events.fifo`, assinatura no SNS, IRSA) e deploy no EKS `mekano-eks`, namespace `mekano`.
+- Antes: rede, cluster e `terraform/app` da OS, banco ([infra-database.yml](.github/workflows/infra-database.yml)), chave pública e segredo do serviço `supplies-purchase` no Secrets Manager, variáveis `AWS_ROLE_ARN` e `AUTH_API_URL`, secret `GHCR_PULL_TOKEN`.
 
-### 6.5 Resetar banco e reaplicar migrations/seed
+> **Estado do deploy:** os workflows, o Terraform e os manifestos existem no repositório, mas o deploy da fase 4 **ainda não foi executado nem validado na AWS** (22/12/2026).
 
-```bash
-docker compose down -v
-docker compose up -d --build
-```
+## Observabilidade
 
-> As migrations são **finais** (sem migrations de correção). Durante a fase acadêmica, alterações de schema devem ser feitas na migration original e o volume recriado.
+- Métricas Prometheus em `/q/metrics`; os pods têm as anotações `prometheus.io/*`.
+- Logs em JSON no perfil `prod`, com `X-Correlation-Id` (recebido ou gerado) e `traceId`.
+- Traces OpenTelemetry por OTLP (`OTEL_EXPORTER_OTLP_ENDPOINT`, desligue com `OTEL_SDK_DISABLED=true`); o contexto segue nas mensagens pelo atributo `traceparent`.
+- Métrica própria de falha definitiva: `supplies.events.falha.definitiva`.
+- Painéis, alertas e a pilha (Prometheus, Grafana, Loki, Tempo, Alloy) ficam em [Mekano-infrastructure-Observability](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-infrastructure-Observability).
 
-### 6.6 Testes automatizados
+## Documentação
 
-Os testes usam **H2 em memória (modo PostgreSQL)**, sem depender de Docker:
+Índice em [docs/README.md](docs/README.md): [arquitetura](docs/01-arquitetura.md), [modelo de dados](docs/03-modelo-de-dados.md), [ADRs](docs/adr).
 
-```bash
-./mvnw -B -ntp verify
-```
+## Repositórios do produto
 
-- `MigrationSmokeTest` aplica `V1`–`V6` do zero via Flyway; o banco real é validado no CI/Compose pelo Newman.
-- Testes de contrato do client do Registry usam **WireMock**.
-- Com Registry e Supplies no ar, a suíte funcional roda via Newman:
-
-```bash
-newman run docs/postman/Mekano-Supplies.postman_collection.json \
-  -e docs/postman/Mekano-Supplies.local.postman_environment.json \
-  --reporters cli
-```
-
-- O CI (`.github/workflows/ci.yml`) faz `./mvnw -B -ntp verify`, sobe os dois stacks com Docker Compose e publica `newman/report.xml` junto com os relatórios JaCoCo.
-- O cenário E2E com os serviços reais também está documentado no README do Registry e pode ser executado pelo script `scripts/Test-RegistrySuppliesE2E.ps1` do repositório Registry.
-- Testes REST usam `@InjectMock` do `PecaCatalogPort` e RestAssured.
-
----
-
-## 7. Banco de dados e DBeaver
-
-Após subir os containers:
-
-| Configuração | Valor |
-|---|---|
-| Driver | PostgreSQL |
-| Host | `localhost` |
-| Porta | `5434` |
-| Database | `mekano_supplies` |
-| Usuário | `mekano` |
-| Senha | `mekano` |
-
-Passo a passo no DBeaver:
-
-1. **Database → New Database Connection → PostgreSQL**.
-2. Preencha host, porta, database, usuário e senha conforme a tabela.
-3. Teste a conexão e finalize.
-4. As tabelas estarão no schema `public`.
-
-Detalhes em [`docs/06-operacao-local.md`](docs/06-operacao-local.md).
-
----
-
-## 8. Seed inicial
-
-> **Implementado.** A migration `V6__seed_estoque_inicial.sql` aplica o estoque
-> das peças do seed do Registry. Ela é idempotente (`WHERE NOT EXISTS`) e
-> compatível com PostgreSQL e com o H2 usado no smoke test de migrations:
-
-| Peça | UUID | saldo_atual | saldo_reservado | estoque_minimo |
-|---|---|---|---|---|
-| `PEA-001` | `55555555-5555-5555-5555-555555555555` | 10 | 0 | 2 |
-| `PEA-002` | `66666666-6666-6666-6666-666666666666` | 5 | 0 | 3 |
-
-> O catálogo das peças é criado pelo Registry (`V5__seed_dados_iniciais.sql`). O Supplies cria apenas o estoque correspondente.
-
----
-
-## 9. Endpoints
-
-### 9.1 Públicos — implementados
-
-| Método | Endpoint | Descrição |
-|---|---|---|
-| POST | `/api/v4/requisicoes-compra` | Cria requisição `ABERTA` com `motivo=ESTOQUE_MINIMO` |
-| GET | `/api/v4/requisicoes-compra` | Lista com filtros (`status`, `motivo`, `pecaUuid`) e paginação |
-| GET | `/api/v4/requisicoes-compra/{uuid}` | Busca por UUID |
-| POST | `/api/v4/requisicoes-compra/{uuid}/enviar` | `ABERTA → ENVIADA` |
-| POST | `/api/v4/requisicoes-compra/{uuid}/receber` | `ENVIADA`/`COMPRA_APROVADA → PRODUTO_RECEBIDO` |
-| POST | `/api/v4/requisicoes-compra/{uuid}/cancelar` | `ABERTA → CANCELADA` |
-| POST | `/api/v4/nf-entrada` | Registra NF `ATIVA` + credita estoque |
-| GET | `/api/v4/nf-entrada` | Lista com filtros |
-| GET | `/api/v4/nf-entrada/{uuid}` | Busca NF + itens + movimentos |
-| POST | `/api/v4/nf-entrada/{uuid}/cancelar` | `ATIVA → CANCELADA` + estorna estoque |
-
-### 9.2 Internos — implementados
-
-| Método | Endpoint | Descrição |
-|---|---|---|
-| POST | `/api/v4/internal/estoque/movimentos` | Movimenta estoque com idempotência |
-| GET | `/api/v4/internal/estoque/{pecaUuid}` | Consulta saldo |
-| GET | `/api/v4/internal/estoque/abaixo-minimo` | Lista peças abaixo do mínimo |
-
-Contratos completos em [`docs/04-contratos-api.md`](docs/04-contratos-api.md).
-Guias por resource: [`EstoqueResource`](docs/resources/EstoqueResource.md),
-[`NfEntradaResource`](docs/resources/NfEntradaResource.md) e
-[`RequisicaoCompraResource`](docs/resources/RequisicaoCompraResource.md).
-
----
-
-## 10. Roles (futuras, comentadas)
-
-A autenticação está **fora do escopo** desta fase. Os endpoints possuem `@RolesAllowed` comentado com `TODO`:
-
-| Endpoint | Roles propostas |
-|---|---|
-| Requisições de compra | `admin`, `financeiro` |
-| NF de entrada | `admin` |
-| Estoque interno | `service:estoque` |
-
-Detalhes em [`docs/07-decisoes-e-riscos.md`](docs/07-decisoes-e-riscos.md).
-
----
-
-## 11. Testes e Postman
-
-- Testes unitarios, de integracao, REST, contrato e concorrencia.
-- **Sprint 5 (atual):**
-  - dominio: `RequisicaoCompraTest`, `NfEntradaTest`, `ItemRequisicaoCompraTest`, `EstoqueTest`, `MovimentoEstoqueTest`;
-  - application: `RequisicaoCompraServiceTest`, `NfEntradaServiceTest`, `EstoqueServiceTest`;
-  - infrastructure: `RequisicaoCompraRepositoryImplTest`, `NfEntradaRepositoryImplTest`, `EstoqueRepositoryImplTest`, `MovimentoEstoqueRepositoryImplTest`, `RegistryPecaCatalogAdapterTest`, `MigrationSmokeTest`;
-  - REST: `RequisicaoCompraResourceTest`, `NfEntradaResourceTest`, `EstoqueResourceTest`, health check.
-- Postman: `docs/postman/Mekano-Supplies.postman_collection.json` + `docs/postman/Mekano-Supplies.local.postman_environment.json`.
-- Auditoria/FaultTolerance do monolito: gap explicito documentado em `docs/05-testes-e-postman.md` (sem infraestrutura equivalente no Supplies).
-- Estrategia completa em [`docs/05-testes-e-postman.md`](docs/05-testes-e-postman.md).
-
----
-
-## 12. Branches e fluxo de entrega
-
-| Branch | Sprint | Objetivo |
-|---|---|---|
-| `start` | Sprint 0 | Estrutura inicial, docs, README, `.gitignore`, POM, compose e CI |
-| `feature/sprint-1-requisicoes-compra` | Sprint 1 | Requisição de compra (criar/listar/buscar) |
-| `feature/sprint-2-estoque-ciclo-requisicao` | Sprint 2 | Estoque, movimentos e ciclo da requisição |
-| `feature/sprint-3-nf-entrada` | Sprint 3 | NF de entrada e cancelamento com estorno |
-| `feature/sprint-4-integracao-entrega` | Sprint 4 | Integração, hardening e release |
-| `test/sprint-5-testes-e-postman` | Sprint 5 | Migração/organização dos testes e Postman |
-
-Regras:
-
-- **Nunca** push direto em `main`.
-- Cada sprint = uma branch + PR para `main`.
-- Exceção única: commit inicial vazio em `main` para viabilizar o primeiro PR.
-- Merge somente com CI verde.
-
-Plano detalhado em [`docs/02-plano-de-tarefas.md`](docs/02-plano-de-tarefas.md).
-
----
-
-## 13. Documentação
-
-| Documento | Conteúdo |
-|---|---|
-| [`docs/00-escopo.md`](docs/00-escopo.md) | Escopo, limites e mudança de escopo do estoque |
-| [`docs/01-arquitetura.md`](docs/01-arquitetura.md) | Clean Architecture, módulos, dependências e banco |
-| [`docs/02-plano-de-tarefas.md`](docs/02-plano-de-tarefas.md) | Sprints, branches, tarefas e critérios de aceite |
-| [`docs/03-modelo-de-dados.md`](docs/03-modelo-de-dados.md) | Tabelas, migrations, seed e regras de estoque |
-| [`docs/04-contratos-api.md`](docs/04-contratos-api.md) | Endpoints públicos e internos |
-| [`docs/05-testes-e-postman.md`](docs/05-testes-e-postman.md) | Migração de testes e Postman |
-| [`docs/06-operacao-local.md`](docs/06-operacao-local.md) | Docker, DBeaver, variáveis e troubleshooting |
-| [`docs/07-decisoes-e-riscos.md`](docs/07-decisoes-e-riscos.md) | ADRs, decisões e riscos |
-| [`docs/resources/EstoqueResource.md`](docs/resources/EstoqueResource.md) | Tipos/origens de movimento e qual endpoint OS/Orçamento consome |
-| [`docs/resources/NfEntradaResource.md`](docs/resources/NfEntradaResource.md) | NF, crédito/estorno e DTOs reais |
-| [`docs/resources/RequisicaoCompraResource.md`](docs/resources/RequisicaoCompraResource.md) | Ciclo da requisição e motivos `ESTOQUE_MINIMO`/`ORDEM_SERVICO` |
-| [`docs/adr/ADR-003-ownership-estoque.md`](docs/adr/ADR-003-ownership-estoque.md) | Explicação completa da mudança de escopo do estoque |
-| [`docs/adr/ADR-005-idempotencia-estoque.md`](docs/adr/ADR-005-idempotencia-estoque.md) | Idempotência e consistência do estoque |
-
----
-
-## 14. Licença
-
-Projeto acadêmico — FIAP. Uso educacional.
+- [OS (ordem de serviço, rede e cluster)](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-OS-Service-API)
+- [Billing (orçamento e pagamento)](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-Billing-Service-API)
+- [Registry (cadastros)](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-Registry-Service-API)
+- [Execution (fila e produção)](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-Execution-Service-API)
+- [Serverless (login)](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-Serverless)
+- [Observabilidade](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-infrastructure-Observability)
+- [Documentação do produto](https://github.com/FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-DOCS)

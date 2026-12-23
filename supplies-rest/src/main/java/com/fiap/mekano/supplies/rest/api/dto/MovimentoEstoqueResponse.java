@@ -17,6 +17,8 @@ public record MovimentoEstoqueResponse(
         UUID referenciaUuid,
         String idempotencyKey,
         LocalDateTime createdAt,
-        boolean idempotente
+        boolean idempotente,
+        boolean reservaPendente,
+        long quantidadeFaltante
 ) {
 }

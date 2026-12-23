@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 class RegistryPecaCatalogAdapterTest {
 
     private static final String BATCH_PATH = "/api/v4/internal/pecas/batch";
+    private static final String TOKEN_PATH = "/auth/token/servico";
 
     private static final UUID PECA_A = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID PECA_B = UUID.fromString("66666666-6666-6666-6666-666666666666");
@@ -41,6 +42,13 @@ class RegistryPecaCatalogAdapterTest {
     @BeforeEach
     void resetWireMock() {
         WireMockRegistryTestResource.server().resetAll();
+        WireMockRegistryTestResource.server().stubFor(
+                post(urlEqualTo(TOKEN_PATH))
+                        .withRequestBody(matchingJsonPath("$.identificador", equalTo("supplies-purchase")))
+                        .willReturn(aResponse()
+                                .withStatus(200)
+                                .withHeader("Content-Type", "application/json")
+                                .withBody("{\"access_token\":\"jwt-servico\",\"token_type\":\"Bearer\",\"expires_in\":900}")));
     }
 
     @Test
@@ -89,6 +97,7 @@ class RegistryPecaCatalogAdapterTest {
 
         WireMockRegistryTestResource.server().verify(
                 postRequestedFor(urlEqualTo(BATCH_PATH))
+                        .withHeader("Authorization", equalTo("Bearer jwt-servico"))
                         .withRequestBody(matchingJsonPath("$.pecaUuids[2]", equalTo(PECA_INEXISTENTE.toString()))));
     }
 

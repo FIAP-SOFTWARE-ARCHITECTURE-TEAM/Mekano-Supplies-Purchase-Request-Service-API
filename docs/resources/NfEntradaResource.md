@@ -13,7 +13,7 @@ Registra a nota fiscal de entrada de mercadorias e **credita o estoque na mesma 
 
 Consumidores diretos: Financeiro/Compras (`POST`, `GET`, cancelamento). Consumidores indiretos: **Ordem de Serviço e Orçamento**, que passam a encontrar saldo disponível para `RESERVA`/`CONSUMO` após o crédito. Eles não chamam este resource — consomem `EstoqueResource.md`.
 
-> **Autenticação:** `@RolesAllowed("admin")` está comentado com `TODO`.
+> **Autenticação (RN-046):** JWT EdDSA do Mekano-Serverless (`Authorization: Bearer`); perfis `almoxarife` e `administrador` em todos os endpoints. Sem token → `401` (ERR-070); outro perfil → `403` (ERR-071).
 
 ---
 
@@ -45,14 +45,17 @@ Filtros de listagem:
 | `requisicaoUuid` | `UUID` | `@NotNull` | Deve existir e estar `PRODUTO_RECEBIDO` |
 | `chaveAcesso` | `String` | `@NotBlank`, `@Pattern(\d{44})` | 44 dígitos, única no banco |
 | `valorTotal` | `BigDecimal` | `@NotNull`, `@DecimalMin("0.01")` | Arredondado para 2 casas no domínio |
+| `fornecedorNome` | `String` | `@NotBlank`, `@Size(max=150)` | Nome do fornecedor (RN-041); a nota **não guarda CNPJ** do fornecedor (ADR-016) |
 
-`NfEntradaDtoMapper.toCommand()` → `CreateNfEntradaCommand(requisicaoUuid, chaveAcesso, valorTotal)`. **Os itens não são enviados**: são derivados da requisição.
+`NfEntradaDtoMapper.toCommand()` → `CreateNfEntradaCommand(requisicaoUuid, chaveAcesso, valorTotal, fornecedorNome)`. **Os itens não são enviados**: são derivados da requisição.
 
 ```json
 {
   "requisicaoUuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   "chaveAcesso": "12345678901234567890123456789012345678901234",
-  "valorTotal": 459.00
+  "valorTotal": 459.00,
+  "fornecedorNome": "Auto Peças Ltda",
+  "fornecedorNome": "Auto Peças Ltda"
 }
 ```
 
@@ -80,6 +83,7 @@ Filtros de listagem:
 | `requisicaoUuid` | `UUID` | Requisição de origem |
 | `chaveAcesso` | `String` | 44 dígitos |
 | `valorTotal` | `BigDecimal` | 2 casas decimais |
+| `fornecedorNome` | `String` | Fornecedor informado no registro (RN-041) |
 | `status` | `String` | `ATIVA` ou `CANCELADA` |
 | `motivoCancelamento` | `String` | `null` enquanto ativa |
 | `dataCancelamento` | `LocalDateTime` | `null` enquanto ativa |
@@ -96,6 +100,7 @@ Filtros de listagem:
   "requisicaoUuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   "chaveAcesso": "12345678901234567890123456789012345678901234",
   "valorTotal": 459.00,
+  "fornecedorNome": "Auto Peças Ltda",
   "status": "ATIVA",
   "motivoCancelamento": null,
   "dataCancelamento": null,
@@ -190,6 +195,8 @@ Cancelamento segue o mesmo caminho com `DEBITO`, `origem=NF_ENTRADA_CANCELAMENTO
 | Chave de acesso com 44 dígitos | `400` |
 | Chave de acesso já cadastrada | `409` |
 | `valorTotal > 0` | `400` |
+| `fornecedorNome` obrigatório, até 150 caracteres | `400` |
+| Uma NF `ATIVA` por requisição (RN-040): índice único parcial `ux_nf_entradas_requisicao_ativa` (V12, PostgreSQL), vale sob concorrência | `409` |
 | NF a cancelar precisa existir / estar `ATIVA` | `404` / `409` |
 | Motivo do cancelamento em branco ou > 255 | `400` |
 | Saldo insuficiente no estorno | `409` + rollback |

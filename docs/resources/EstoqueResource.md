@@ -12,7 +12,7 @@
 
 Este resource é a **única porta de entrada HTTP para alterar ou consultar o estoque**. O estoque saiu da entidade `Peca` do monólito e passou a pertencer ao Supplies (ADR-003); o Registry guarda apenas o catálogo. Qualquer microsserviço que precise reservar, liberar, consumir, creditar ou apenas consultar saldo deve chamar aqui — não deve escrever em `estoque` diretamente.
 
-> **Autenticação:** `@RolesAllowed("service:estoque")` está comentado com `TODO` nos três endpoints. Hoje a API interna está aberta; o contrato de serviço já está previsto para quando a autenticação entrar no escopo.
+> **Autenticação (RN-046):** JWT EdDSA do Mekano-Serverless (`Authorization: Bearer`). `POST /internal/estoque/movimentos` é **somente almoxarife** (ERR-073; o administrador não herda); `GET /internal/estoque/{pecaUuid}` e `/abaixo-minimo` aceitam almoxarife, administrador e tokens de serviço. Sem token → `401` (ERR-070); perfil sem permissão → `403`.
 
 ---
 
@@ -23,6 +23,8 @@ Este resource é a **única porta de entrada HTTP para alterar ou consultar o es
 | `POST` | `/api/v4/internal/estoque/movimentos` | `201` (aplicado) / `200` (repetido) | `400`, `409` | Aplica o movimento ao saldo e grava uma linha no ledger |
 | `GET` | `/api/v4/internal/estoque/{pecaUuid}` | `200` | `400` | Retorna o saldo; **cria a linha com zeros se ela não existir** (sem movimento) |
 | `GET` | `/api/v4/internal/estoque/abaixo-minimo?page=0&size=20` | `200` | — | Lista peças com `estoqueMinimo != null` e `disponivel <= estoqueMinimo` |
+| `PUT` | `/api/v4/estoque/{pecaUuid}/minimo` | `200` | `400` (ERR-012), `404` | Define o estoque mínimo (>= 0) e reavalia; abre `ESTOQUE_MINIMO` se `disponivel < mínimo` e não houver pendente (`EstoqueGestaoResource`, almoxarife/administrador) |
+| `POST` | `/api/v4/estoque/{pecaUuid}/baixas` | `201` | `400` (ERR-013), `403` (ERR-073), `404`, `409` (ERR-062) | Baixa manual `{quantidade, motivo}`: `DEBITO` com origem `AJUSTE`, **somente almoxarife** (RN-037) |
 
 Paginação: `page` default `0`, `size` default `20`, **máximo `100`** (valores acima são limitados, não geram erro; `size <= 0` cai para `20`).
 
@@ -78,7 +80,9 @@ Paginação: `page` default `0`, `size` default `20`, **máximo `100`** (valores
 | `referenciaUuid` | `UUID` | Agregado de origem (pode ser `null`) |
 | `idempotencyKey` | `String` | Chave usada |
 | `createdAt` | `LocalDateTime` | ISO-8601 |
-| `idempotente` | `boolean` | `true` = chair já existia, saldo **não** foi alterado |
+| `idempotente` | `boolean` | `true` = chave já existia, saldo **não** foi alterado |
+| `reservaPendente` | `boolean` | `true` quando uma `RESERVA` não tinha saldo suficiente (RN-011); o serviço abriu requisição `ORDEM_SERVICO` com o faltante (exige `referenciaUuid` = OS) |
+| `quantidadeFaltante` | `long` | Parte da reserva sem cobertura (`0` quando não há pendência ou na repetição idempotente) |
 
 ```json
 {
@@ -92,7 +96,9 @@ Paginação: `page` default `0`, `size` default `20`, **máximo `100`** (valores
   "referenciaUuid": "77777777-7777-7777-7777-777777777777",
   "idempotencyKey": "orcamento:...:RESERVA",
   "createdAt": "2026-11-29T10:00:00",
-  "idempotente": false
+  "idempotente": false,
+  "reservaPendente": false,
+  "quantidadeFaltante": 0
 }
 ```
 

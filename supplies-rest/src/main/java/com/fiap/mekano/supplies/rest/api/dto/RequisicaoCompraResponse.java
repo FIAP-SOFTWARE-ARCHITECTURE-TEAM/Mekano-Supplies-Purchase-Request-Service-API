@@ -9,6 +9,10 @@ public record RequisicaoCompraResponse(
         String status,
         String motivo,
         String observacao,
+        UUID osUuid,
+        UUID pecaUuid,
+        String aprovadoPor,
+        LocalDateTime aprovadoEm,
         List<ItemRequisicaoCompraResponse> itens,
         LocalDateTime createdAt
 ) {

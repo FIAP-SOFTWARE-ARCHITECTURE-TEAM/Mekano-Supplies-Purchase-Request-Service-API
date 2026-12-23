@@ -17,3 +17,12 @@ data "terraform_remote_state" "database" {
     region = var.aws_region
   }
 }
+
+# Recursos de mensageria do serviço de OS (pré-requisito já provisionado; descobertos por nome, sem SSM)
+data "aws_sns_topic" "os_events" {
+  name = "${var.os_events_sns_topic_name}.fifo"
+}
+
+data "aws_sqs_queue" "os_inbound" {
+  name = "${var.os_inbound_sqs_queue_name}.fifo"
+}

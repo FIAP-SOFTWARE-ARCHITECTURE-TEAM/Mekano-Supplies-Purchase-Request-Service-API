@@ -1,0 +1,6 @@
+# Override SOMENTE para o CI: monta a chave publica efemera do scripts/ci/auth-stub.mjs.
+# Uso: CI_CERTS_DIR=<dir> docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d
+services:
+  supplies-api:
+    volumes:
+      - ${CI_CERTS_DIR:?defina CI_CERTS_DIR}:/deployments/certs:ro

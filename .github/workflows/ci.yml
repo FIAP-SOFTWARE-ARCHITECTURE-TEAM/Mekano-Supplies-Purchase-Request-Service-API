@@ -12,25 +12,27 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       # O fluxo de requisicao de compra consome o batch de pecas do Registry,
       # entao o servico de cadastro precisa estar no ar para o Newman do Supplies.
       - name: Checkout Mekano-Registry (dependencia do batch)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: FIAP-SOFTWARE-ARCHITECTURE-TEAM/Mekano-Registry-Service-API
           path: registry
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: maven
 
       - name: Cache Maven dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2
           key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
@@ -44,7 +46,7 @@ jobs:
 
       - name: Upload JaCoCo reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: jacoco-reports
           path: '**/target/site/jacoco/'
@@ -52,20 +54,33 @@ jobs:
 
       # Testes funcionais com Newman, no mesmo padrao do ci.yml do Mekano-API.
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
 
       - name: Install Newman
-        run: npm install -g newman
+        run: npm install -g newman@6.2.3 --ignore-scripts
 
       - name: Start Registry stack (docker compose)
         run: docker compose -f registry/docker-compose.yml up -d --build --wait
 
+      # O Supplies so valida JWT: o stub faz o papel do login do Mekano-Serverless, com
+      # par EdDSA efemero por execucao (nenhuma chave e versionada).
+      - name: Start auth stub (token EdDSA efemero)
+        run: |
+          nohup node scripts/ci/auth-stub.mjs "$RUNNER_TEMP/ci-certs" 9000 > "$RUNNER_TEMP/auth-stub.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            test -f "$RUNNER_TEMP/ci-certs/publicKey.pem" && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/auth-stub.log"
+          exit 1
+
       - name: Start application stack (docker compose)
         env:
           REGISTRY_URL: http://host.docker.internal:8081
-        run: docker compose up -d --build --wait
+          CI_CERTS_DIR: ${{ runner.temp }}/ci-certs
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --build --wait
 
       - name: Run functional tests with Newman
         if: >
@@ -78,12 +93,15 @@ jobs:
           newman run docs/postman/Mekano-Supplies.postman_collection.json \
             --env-var "baseUrl=http://localhost:8082/api/v4" \
             --env-var "registryUrl=http://localhost:8081/api/v4" \
+            --env-var "authUrl=http://localhost:9000" \
+            --env-var "usuarioAlmoxarife=almoxarife" \
+            --env-var "usuarioAdministrador=administrador" \
             --reporters cli,junit \
             --reporter-junit-export newman/report.xml
 
       - name: Upload Newman report
         if: always() && hashFiles('newman/report.xml') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: newman-report-supplies
           path: newman/report.xml
@@ -99,3 +117,23 @@ jobs:
         run: |
           docker compose down -v
           docker compose -f registry/docker-compose.yml down -v
+
+      # RN-053: falha o CI se o quality gate reprovar. Único caso de pulo em PR: fork (sem secrets).
+      # O plano Free só analisa a branch principal e PRs voltados para ela.
+      - name: SonarCloud (quality gate)
+        if: >
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::Secret SONAR_TOKEN ausente. Cadastre-o em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          ./mvnw -B -ntp test-compile org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
+            -Dsonar.organization=fiap-software-architecture-team \
+            -Dsonar.projectKey=FIAP-SOFTWARE-ARCHITECTURE-TEAM_Mekano-Supplies-Purchase-Request-Service-API \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.coverage.jacoco.xmlReportPaths="$GITHUB_WORKSPACE/supplies-domain/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-application/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-infrastructure/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-rest/target/site/jacoco/jacoco.xml","$GITHUB_WORKSPACE/supplies-infrastructure/target/jacoco-report/jacoco.xml","$GITHUB_WORKSPACE/supplies-rest/target/jacoco-report/jacoco.xml"
