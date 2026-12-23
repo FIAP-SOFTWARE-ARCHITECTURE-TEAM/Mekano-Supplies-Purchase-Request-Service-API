@@ -1,5 +1,7 @@
 package com.fiap.mekano.supplies.infrastructure.event;
 
+import java.util.HashMap;
+import com.fiap.mekano.supplies.infrastructure.observability.Rastreamento;
 import com.fiap.mekano.supplies.infrastructure.entity.OutboxEventEntity;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.quarkus.logging.Log;
@@ -60,18 +62,24 @@ public class OutboxRelayJob {
         pendentes.forEach(this::publicar);
     }
 
+    private static MessageAttributeValue texto(String valor) {
+        return MessageAttributeValue.builder().dataType("String").stringValue(valor).build();
+    }
+
     void publicar(OutboxEventEntity evento) {
         try {
-            sqsClient.sendMessage(SendMessageRequest.builder()
-                    .queueUrl(queueUrl)
-                    .messageBody(evento.getPayload())
-                    .messageGroupId(evento.getAggregateId().toString())
-                    .messageDeduplicationId(evento.getEventId().toString())
-                    .messageAttributes(Map.of("eventType", MessageAttributeValue.builder()
-                            .dataType("String")
-                            .stringValue(evento.getEventType())
-                            .build()))
-                    .build());
+            Rastreamento.publicar("os-inbound", evento.getTraceParent(), evento.getCorrelationId(), rastreio -> {
+                Map<String, MessageAttributeValue> atributos = new HashMap<>();
+                atributos.put("eventType", texto(evento.getEventType()));
+                rastreio.forEach((nome, valor) -> atributos.put(nome, texto(valor)));
+                sqsClient.sendMessage(SendMessageRequest.builder()
+                        .queueUrl(queueUrl)
+                        .messageBody(evento.getPayload())
+                        .messageGroupId(evento.getAggregateId().toString())
+                        .messageDeduplicationId(evento.getEventId().toString())
+                        .messageAttributes(atributos)
+                        .build());
+            });
             evento.setStatus(OutboxEventEntity.PUBLISHED);
             evento.setPublishedAt(LocalDateTime.now());
             evento.setLastError(null);

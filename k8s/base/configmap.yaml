@@ -23,3 +23,6 @@ data:
   SUPPLIES_SQS_CONSUMER_ENABLED: "true"
   SUPPLIES_OUTBOX_RELAY_ENABLED: "true"
   SUPPLIES_SQS_MAX_RECEIVE_COUNT: "5"
+
+  # Traces para o Tempo do namespace observability (RN-056); OTEL_SDK_DISABLED="true" desliga
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo.observability.svc.cluster.local:4317"

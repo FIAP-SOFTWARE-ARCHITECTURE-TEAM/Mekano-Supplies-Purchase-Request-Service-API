@@ -1,5 +1,6 @@
 package com.fiap.mekano.supplies.infrastructure.event;
 
+import com.fiap.mekano.supplies.infrastructure.observability.Rastreamento;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -36,6 +37,8 @@ public class OutboxEventPublisher implements EventPublisherPort {
         entity.setEventType(ReservaRecusadaEvent.EVENT_TYPE);
         entity.setPayload(serializar(evento));
         entity.setStatus(OutboxEventEntity.PENDING);
+        entity.setTraceParent(Rastreamento.traceparentAtual());
+        entity.setCorrelationId(Rastreamento.correlacaoAtual());
         repository.persist(entity);
     }
 

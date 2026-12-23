@@ -1,5 +1,8 @@
 package com.fiap.mekano.supplies.infrastructure.event;
 
+import java.util.HashMap;
+import java.util.Map;
+import com.fiap.mekano.supplies.infrastructure.observability.Rastreamento;
 import com.fiap.mekano.supplies.domain.exception.AppException;
 import com.fiap.mekano.supplies.domain.port.in.OsEvent;
 import com.fiap.mekano.supplies.domain.port.in.OsEventHandlerPort;
@@ -76,8 +79,23 @@ public class SuppliesSqsConsumer {
                 .maxNumberOfMessages(10)
                 .waitTimeSeconds(1)
                 .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
+                .messageAttributeNames("All")
                 .build());
-        resposta.messages().forEach(this::processarMensagem);
+        resposta.messages().forEach(mensagem -> Rastreamento.consumir("supplies-os-events",
+                atributosDe(mensagem), mensagem.body(), mensagem.messageId(), () -> {
+                    processarMensagem(mensagem);
+                    return null;
+                }));
+    }
+
+    private static Map<String, String> atributosDe(Message mensagem) {
+        Map<String, String> atributos = new HashMap<>();
+        mensagem.messageAttributes().forEach((nome, valor) -> {
+            if (valor.stringValue() != null) {
+                atributos.put(nome, valor.stringValue());
+            }
+        });
+        return atributos;
     }
 
     /** Trata UMA mensagem; nunca propaga excecao (a mensagem de falha segue para reentrega). */

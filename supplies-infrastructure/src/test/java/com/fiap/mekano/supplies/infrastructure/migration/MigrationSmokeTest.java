@@ -45,7 +45,7 @@ class MigrationSmokeTest {
 
         var resultado = flyway.migrate();
 
-        assertThat(resultado.migrationsExecuted).isEqualTo(11);
+        assertThat(resultado.migrationsExecuted).isEqualTo(12);
         assertThat(resultado.success).isTrue();
 
         try (Connection connection = DriverManager.getConnection(url, "sa", "");

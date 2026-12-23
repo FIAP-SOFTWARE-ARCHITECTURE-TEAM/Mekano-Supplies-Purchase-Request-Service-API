@@ -52,13 +52,13 @@ class IndicesParciaisPostgresTest {
     AgroalDataSource dataSource;
 
     @Test
-    @DisplayName("Flyway aplicou V1-V12 e os dois indices parciais existem com predicado WHERE")
+    @DisplayName("Flyway aplicou V1-V13 e os dois indices parciais existem com predicado WHERE")
     void migrationsEIndices() throws Exception {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
             ResultSet versao = s.executeQuery(
                     "select max(version::int) from flyway_schema_history where success");
             versao.next();
-            assertThat(versao.getInt(1)).isEqualTo(12);
+            assertThat(versao.getInt(1)).isEqualTo(13);
 
             ResultSet indices = s.executeQuery(
                     "select indexname from pg_indexes where indexname in "
